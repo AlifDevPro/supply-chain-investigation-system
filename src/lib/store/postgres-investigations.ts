@@ -1,4 +1,4 @@
-import type { SqlClient, SqlQueryable, SqlRow } from "@/lib/db/sql";
+import { modeOf, type SqlClient, type SqlQueryable, type SqlRow } from "@/lib/db/sql";
 import {
   caseStateSchema,
   claimSchema,
@@ -73,7 +73,7 @@ function rowToCase(row: SqlRow): StoredCase {
     latestRunId: str(row.latest_run_id),
     openedAt: iso(row.opened_at),
     updatedAt: iso(row.updated_at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -118,7 +118,7 @@ async function insertChildren(q: SqlQueryable, run: StoredRun) {
          extraction_method, verification_status, data_mode)
        select $1, $2, $3, x.id, x.position, x.source_system, x.source_type, x.source_table, x.source_record_id, x.title,
               x.excerpt, x.field_location, x.observed_at, x.source_reported_at, x.record_version, x.extraction_method,
-              x.verification_status, 'synthetic'
+              x.verification_status, 'live'
          from jsonb_to_recordset($4::text::jsonb) as x(id text, position int, source_system text, source_type text,
               source_table text, source_record_id text, title text, excerpt text, field_location text,
               observed_at timestamptz, source_reported_at timestamptz, record_version text, extraction_method text,
@@ -134,7 +134,7 @@ async function insertChildren(q: SqlQueryable, run: StoredRun) {
   if (run.claims.length > 0) {
     await q.query(
       `insert into claims (tenant_id, run_id, case_id, id, position, statement, state, basis, evidence_ids, data_mode)
-       select $1, $2, $3, x.id, x.position, x.statement, x.state, x.basis, x.evidence_ids, 'synthetic'
+       select $1, $2, $3, x.id, x.position, x.statement, x.state, x.basis, x.evidence_ids, 'live'
          from jsonb_to_recordset($4::text::jsonb) as x(id text, position int, statement text, state text, basis text, evidence_ids jsonb)`,
       [...base, json(run.claims.map((c, position) => ({ id: c.id, position, statement: c.statement, state: c.state, basis: c.basis, evidence_ids: c.evidenceIds })))],
     );
@@ -142,7 +142,7 @@ async function insertChildren(q: SqlQueryable, run: StoredRun) {
   if (run.unknowns.length > 0) {
     await q.query(
       `insert into unknowns (tenant_id, run_id, case_id, id, position, description, why_it_matters, suggested_retrieval, data_mode)
-       select $1, $2, $3, x.id, x.position, x.description, x.why_it_matters, x.suggested_retrieval, 'synthetic'
+       select $1, $2, $3, x.id, x.position, x.description, x.why_it_matters, x.suggested_retrieval, 'live'
          from jsonb_to_recordset($4::text::jsonb) as x(id text, position int, description text, why_it_matters text, suggested_retrieval text)`,
       [...base, json(run.unknowns.map((u, position) => ({ id: u.id, position, description: u.description, why_it_matters: u.whyItMatters, suggested_retrieval: u.suggestedRetrieval })))],
     );
@@ -150,7 +150,7 @@ async function insertChildren(q: SqlQueryable, run: StoredRun) {
   if (run.conflicts.length > 0) {
     await q.query(
       `insert into conflicts (tenant_id, run_id, case_id, id, position, description, sides, data_mode)
-       select $1, $2, $3, x.id, x.position, x.description, x.sides, 'synthetic'
+       select $1, $2, $3, x.id, x.position, x.description, x.sides, 'live'
          from jsonb_to_recordset($4::text::jsonb) as x(id text, position int, description text, sides jsonb)`,
       [...base, json(run.conflicts.map((c, position) => ({ id: c.id, position, description: c.description, sides: c.sides })))],
     );
@@ -162,7 +162,7 @@ async function insertChildren(q: SqlQueryable, run: StoredRun) {
   for (const impact of impacts) {
     await q.query(
       `insert into impact_calculations (tenant_id, run_id, case_id, id, kind, rule_version, status, calculated_at, result, data_mode)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::jsonb, 'synthetic')`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::jsonb, 'live')`,
       [...base, `${run.id}-${impact.kind}`, impact.kind, impact.value.ruleVersion, impact.value.status, impact.value.calculatedAt, json(impact.value)],
     );
   }
@@ -239,7 +239,7 @@ function makeTx(q: SqlQueryable): InvestigationTx {
           q.query(
             `insert into cases (tenant_id, id, title, summary, state, severity, owner_name, owner_role, next_action,
                requires_review, review_reason, reference_keys, latest_run_id, updated_at, origin, opened_at, data_mode)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text::jsonb, $13, $14, $15, $16, 'synthetic')`,
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text::jsonb, $13, $14, $15, $16, 'live')`,
             [...casePersistColumns(c), c.origin, c.openedAt],
           ),
         "cases",
@@ -260,7 +260,7 @@ function makeTx(q: SqlQueryable): InvestigationTx {
         () =>
           q.query(
             `insert into case_signals (tenant_id, case_id, signal_id, link_reason, linked_at, data_mode)
-             values ($1, $2, $3, $4, $5, 'synthetic')`,
+             values ($1, $2, $3, $4, $5, 'live')`,
             [tenantId, link.caseId, link.signalId, link.linkReason, link.linkedAt],
           ),
         "case_signals",
@@ -278,7 +278,7 @@ function makeTx(q: SqlQueryable): InvestigationTx {
         await q.query(
           `insert into investigation_runs (tenant_id, id, case_id, run_number, trigger, trigger_signal_id, rule_versions,
              retrieval, entities, started_at, finished_at, data_mode)
-           values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb, $10, $11, 'synthetic')`,
+           values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb, $10, $11, 'live')`,
           [run.tenantId, run.id, run.caseId, run.runNumber, run.trigger, run.triggerSignalId, json(run.ruleVersions),
             json(run.retrieval), json(run.entities), run.startedAt, run.finishedAt],
         );

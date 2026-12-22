@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { memoryRuntime } from "@/test/memory-runtime";
-import { accountFromGoogle, EmailTakenError, GoogleAccountError, registerPasswordUser } from "./register";
+import { accountFromGoogle, EmailTakenError, GoogleAccountError, registerOrganization, registerPasswordUser } from "./register";
 import { exchangeGoogleCode, oauthOrigin, readOauthTransaction, createOauthTransaction } from "./google-oauth";
 import { verifyPassword } from "./password";
 
@@ -30,36 +30,64 @@ describe("registerPasswordUser", () => {
   });
 });
 
-describe("accountFromGoogle", () => {
-  it("creates a reviewer and keeps an existing role when the email already exists", async () => {
+describe("registerOrganization", () => {
+  it("creates a new organization owned by a manager, with a server-generated id", async () => {
     const runtime = await memoryRuntime("tenant-demo");
-    const created = await accountFromGoogle({
-      tenantId: "tenant-demo",
-      identity: { sub: "sub-1", email: "google.user@demo.local", emailVerified: true, name: "Google User" },
-      governance: runtime.governance,
+    const { user, organization } = await registerOrganization({
+      organizationName: "Dhaka Knits Ltd",
+      email: "Owner@Knits.Example",
+      displayName: "Owner",
+      password: "long-enough-pass",
+      orgs: runtime.organizations,
     });
-    expect(created.role).toBe("reviewer");
+    expect(organization.id).toMatch(/^org-[a-f0-9]{16}$/);
+    expect(organization.slug).toMatch(/^dhaka-knits-ltd-/);
+    expect(user).toMatchObject({ tenantId: organization.id, role: "manager", email: "owner@knits.example", dataMode: "live" });
+    expect(await runtime.organizations.listMembers(organization.id)).toHaveLength(1);
+    await expect(
+      registerOrganization({ organizationName: "Again", email: "owner@knits.example", displayName: "X", password: "another-password", orgs: runtime.organizations }),
+    ).rejects.toBeInstanceOf(EmailTakenError);
+  });
+});
+
+describe("accountFromGoogle", () => {
+  it("gives a new person their own organization as manager and reuses it on the next sign-in", async () => {
+    const runtime = await memoryRuntime("tenant-demo");
+    const deps = { orgs: runtime.organizations, governance: runtime.governance };
+    const created = await accountFromGoogle({
+      ...deps,
+      identity: { sub: "sub-1", email: "google.user@knits.example", emailVerified: true, name: "Google User" },
+    });
+    expect(created.role).toBe("manager");
+    expect(created.tenantId).not.toBe("tenant-demo");
     expect(created.passwordHash).toBeNull();
     const again = await accountFromGoogle({
-      tenantId: "tenant-demo",
-      identity: { sub: "sub-1", email: "google.user@demo.local", emailVerified: true, name: "Google User" },
-      governance: runtime.governance,
+      ...deps,
+      identity: { sub: "sub-1", email: "google.user@knits.example", emailVerified: true, name: "Google User" },
     });
-    expect(again.id).toBe(created.id);
+    expect(again).toMatchObject({ id: created.id, tenantId: created.tenantId });
+  });
+
+  it("links an existing account by email and keeps its organization and role", async () => {
+    const runtime = await memoryRuntime("tenant-demo");
     const linked = await accountFromGoogle({
-      tenantId: "tenant-demo",
-      identity: { sub: "sub-manager", email: "manager@demo.local", emailVerified: true, name: "Ignored" },
+      orgs: runtime.organizations,
       governance: runtime.governance,
+      identity: { sub: "sub-manager", email: "manager@demo.local", emailVerified: true, name: "Ignored" },
     });
-    expect(linked.id).toBe("USR-MANAGER");
-    expect(linked.role).toBe("manager");
+    expect(linked).toMatchObject({ id: "USR-MANAGER", tenantId: "tenant-demo", role: "manager", googleSub: "sub-manager" });
+  });
+
+  it("refuses unverified email and a different Google account for a linked email", async () => {
+    const runtime = await memoryRuntime("tenant-demo");
+    const deps = { orgs: runtime.organizations, governance: runtime.governance };
     await expect(
-      accountFromGoogle({
-        tenantId: "tenant-demo",
-        identity: { sub: "sub-x", email: "unverified@demo.local", emailVerified: false, name: "No" },
-        governance: runtime.governance,
-      }),
+      accountFromGoogle({ ...deps, identity: { sub: "sub-x", email: "unverified@demo.local", emailVerified: false, name: "No" } }),
     ).rejects.toBeInstanceOf(GoogleAccountError);
+    await accountFromGoogle({ ...deps, identity: { sub: "sub-a", email: "manager@demo.local", emailVerified: true, name: "M" } });
+    await expect(
+      accountFromGoogle({ ...deps, identity: { sub: "sub-b", email: "manager@demo.local", emailVerified: true, name: "M" } }),
+    ).rejects.toMatchObject({ reason: "conflict" });
   });
 });
 
@@ -71,6 +99,14 @@ describe("google oauth helpers", () => {
     expect(oauthOrigin("http://localhost:3000")).toBe("http://localhost:3000");
     expect(oauthOrigin("http://evil.example")).toBeNull();
     expect(oauthOrigin("https://app.example")).toBe("https://app.example");
+  });
+
+  it("carries an invite token inside the signed state, and only a well-formed one", () => {
+    const secret = "x".repeat(32);
+    const token = "A".repeat(43);
+    expect(readOauthTransaction(createOauthTransaction("/", secret, Date.now(), token).cookie, secret)?.invite).toBe(token);
+    expect(readOauthTransaction(createOauthTransaction("/", secret).cookie, secret)?.invite).toBeNull();
+    expect(readOauthTransaction(createOauthTransaction("/", secret, Date.now(), "short").cookie, secret)?.invite).toBeNull();
   });
 
   it("reads a verified email from the userinfo response and drops the access token", async () => {

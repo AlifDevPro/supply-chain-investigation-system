@@ -891,7 +891,7 @@ npm run build
 
 Node 22 or newer is required. If Node is not installed system-wide, a project-local copy may be unpacked into `.tools/node` (git-ignored) and put first on `PATH`; see `docs/adr/0001-frontend-stack.md`.
 
-The app reads **synthetic fixtures** only, behind `src/lib/data`. To review every UI state without a backend, append `?scenario=` to any page: `ok` (default), `empty`, `error`, `denied` or `stale`, for example `/live-activity?scenario=stale`. The scenarios exist only in the fixture data source.
+Every workspace page reads the signed-in user's organization from the store behind `src/lib/data`. There is no fixture or demo mode at runtime: a new organization starts empty and the pages show real empty states until it connects a source or sends signals. Synthetic records exist only in tests (`src/test/`) and in the development-only `db:seed` script.
 
 Design rules for the interface are in `docs/ui-ux-guidelines.md`. The event contract is in `docs/event-schema.md`.
 
@@ -900,50 +900,69 @@ Design rules for the interface are in `docs/ui-ux-guidelines.md`. The event cont
 Phase 2 adds signal ingestion, deduplication and deterministic triage. Rules and the HTTP contract are in
 `docs/signal-ingestion.md`; the persistence decision is `docs/adr/0002-supabase-postgres-persistence.md`.
 
-Pick a data source with `DATA_SOURCE` in `.env.local` (copy `.env.example`; real values are never committed):
+Configure `.env.local` (copy `.env.example`; real values are never committed):
 
-- `fixtures` (default): the Phase 1 recorded replay. No setup. Ingestion is disabled.
-- `memory`: development only. Seeded synthetic signals in server memory, reset on restart.
-- `database`: Supabase Postgres. Setup:
-  1. Create a Supabase project for **synthetic data only** (not a production project).
-  2. Project Settings > Database > Connection string > **Session pooler**; put it in `DATABASE_URL`
-     (the direct connection is IPv6-only). It is server-only; never prefix it with `NEXT_PUBLIC_`.
-  3. Generate an ingest key: `openssl rand -hex 32`, and put it in `INGEST_API_KEY`.
-  4. Set `DATA_SOURCE=database` (and `ENABLE_SYNTHETIC_SUBMIT=true` to show the submit sheet).
-  5. `npm run db:migrate` applies `supabase/migrations/*.sql` and records them in `app_migrations`. It is
-     idempotent and refuses to run if an applied migration file was edited.
-  6. `npm run db:seed` seeds the synthetic business records (Phase 3) and sends the labelled synthetic
-     submissions through the real pipeline. If the tenant already has signals it only sends submissions
-     whose record id is not stored yet (`--force` replays all; `--refresh-records` moves record dates
-     relative to today and bumps `record_version`).
+- `DATA_SOURCE=database` (default): Supabase Postgres. This is the production mode.
+  1. Create a Supabase project. Project Settings > Database > Connection string > **Session pooler**; put it in
+     `DATABASE_URL` (the direct connection is IPv6-only). It is server-only; never prefix it with `NEXT_PUBLIC_`.
+  2. Run `npm run keys:generate` and paste the printed `SESSION_SECRET` and `INTEGRATIONS_ENCRYPTION_KEY` into
+     `.env.local`. The script prints fresh random values and writes nothing.
+  3. `npm run db:migrate` applies `supabase/migrations/*.sql` and records them in `app_migrations`. It is
+     idempotent and refuses to run if an applied migration file was edited. **Run it after pulling**: migration
+     `0008_live_data_and_orgs` (organizations, `live` data mode), `0009_integration_connections`
+     (encrypted connector tokens) and `0010_invitations_and_org_oauth` (team invitations, organization OAuth
+     apps) are required by the current code.
+  4. Sign up at `/signup`. Each signup creates its own organization and makes that user its manager.
+  5. Add teammates under **Settings > Team > Invite**. The manager picks a role and copies a single-use invite
+     link (valid 7 days; only its SHA-256 hash is stored). The invitee opens `/invite/<token>` and joins with a
+     password or Google. Managers can change roles, remove members and revoke open invites; a removed member
+     loses access on the next request.
+- `DATA_SOURCE=memory`: development only. Starts empty, resets on restart, refused when `NODE_ENV=production`.
 
-Submit a signal:
+Connect sources under **Integrations** (Gmail and Zoho Inventory through OAuth). A manager can use the platform
+OAuth app from the environment, or save the organization's own client ID and secret in the connect dialog (the
+secret is sealed with `INTEGRATIONS_ENCRYPTION_KEY` and never sent back to the browser). Setup and redirect URIs
+are in `docs/integrations-oauth.md`. Alternatively, push signals with an organization ingest key created under
+**Settings > API keys**:
 
 ```bash
 curl -X POST http://localhost:3000/api/signals \
-  -H "Authorization: Bearer $INGEST_API_KEY" -H "Content-Type: application/json" \
-  -d '{"sourceType":"supplier_email","sourceSystem":"synthetic-demo","sourceRecordId":"MSG-1",
+  -H "Authorization: Bearer $ORG_INGEST_KEY" -H "Content-Type: application/json" \
+  -d '{"sourceType":"supplier_email","sourceSystem":"supplier-mailbox","sourceRecordId":"MSG-1",
        "label":"Supplier notice: PO-99001 lining delayed three days",
        "excerpt":"Delivery of PO-99001 delayed by three days.",
-       "references":{"purchaseOrder":"PO-99001"},"dataMode":"synthetic"}'
+       "references":{"purchaseOrder":"PO-99001"},"dataMode":"live"}'
 ```
+
+Scheduled syncs of connected sources: `npm run integrations:poll` (for example every 15 minutes from cron).
+
+Development only (all refuse `NODE_ENV=production` where they write synthetic data, and all take the
+organization explicitly): `npm run db:seed -- --tenant <organization-id>` seeds labelled synthetic business
+records and submissions into that organization; `--force` replays all submissions and `--refresh-records`
+moves record dates relative to today.
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `DATA_SOURCE` | no (`fixtures`) | `fixtures`, `memory` or `database` |
+| `DATA_SOURCE` | no (`database`) | `database` or `memory` (development). `fixtures` was removed and is rejected |
 | `DATABASE_URL` | when `database` | Supabase Session pooler connection string. Server-only |
-| `INGEST_API_KEY` | for `POST /api/signals` | Bearer key, at least 24 characters. Maps to the server tenant |
-| `DEMO_TENANT_ID` | no (`tenant-demo`) | Tenant the key maps to |
-| `ENABLE_SYNTHETIC_SUBMIT` | no (`false`) | Shows the submit sheet in a store mode |
-| `ENABLE_OPERATOR_ACTIONS` | no (`false`) | Shows "Open investigation" and "Re-run investigation" in a store mode. Still requires a signed-in session. |
-| `SESSION_SECRET` | (blank) | HMAC key for the session cookie, min 32 characters |
-| `DEMO_REVIEWER_PASSWORD` / `DEMO_PROCUREMENT_PASSWORD` / `DEMO_MANAGER_PASSWORD` | (blank) | Seeded demo users; hashes only are stored |
-| `AI_PROVIDER` | no (`none`) | Phase 4: `none`, `mock` (deterministic, not a model) or `ollama` (local only) |
+| `SESSION_SECRET` | to sign in | HMAC key for the session and OAuth connect cookies, min 32 characters |
+| `INTEGRATIONS_ENCRYPTION_KEY` | to connect sources | 64 hex characters; AES-256-GCM key for connector tokens |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | for Google sign-in and Gmail | Set both or neither |
+| `ZOHO_CLIENT_ID` / `ZOHO_CLIENT_SECRET` | for Zoho Inventory | Set both or neither |
+| `ENABLE_OPERATOR_ACTIONS` | no (`false`) | Shows "Open investigation" and "Re-run investigation". Still requires a signed-in session |
+| `AI_PROVIDER` | no (`none`) | `none`, `mock` (deterministic, not a model) or `ollama` (local only) |
 | `OLLAMA_BASE_URL` | no (`http://127.0.0.1:11434`) | Loopback address only |
 | `OLLAMA_MODEL` | when `ollama` | Local model name, e.g. `qwen2.5:3b` |
 | `AI_TIMEOUT_MS` / `AI_MAX_RETRIES` | no (`15000` / `1`) | Per-attempt timeout (1000-60000) and retries (0-2) |
+| `MCP_TOOL_TIMEOUT_MS` | no (`5000`) | Per-tool timeout |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | for Ask AI | Server-only; set both or neither. Used only by Ask AI, after a manager opts the organization in |
+| `OPENAI_TIMEOUT_MS` | no (`30000`) | Per model call, 5000-60000 |
 | `DATABASE_POOL_MAX` | no (`5`) | Connection pool size, 1-20 |
 | `TEST_DATABASE_URL` | no | Runs `src/lib/store/postgres.live.test.ts` against a throwaway schema |
+| `DEMO_*_PASSWORD` | no | Development only: synthetic users created by `db:seed` |
+
+Removed variables: `DEMO_TENANT_ID`, `INGEST_API_KEY`, `MCP_API_KEY`, `ENABLE_SYNTHETIC_SUBMIT`, and the
+`MAILBOX_/ERP_/CARRIER_` base URL and key pairs. Ingest and MCP keys are now per organization.
 
 Verification commands used in Phase 2: `npx tsc --noEmit`, `npx eslint .`, `npx vitest run`, `npm run build`.
 
@@ -956,8 +975,8 @@ Supabase project:
 
 ```bash
 npm run db:migrate                     # applies 0002_business_records and 0003_investigations
-npm run db:seed                        # business records + the README navy-fabric signal (MSG-2101)
-npm run db:investigate -- --backfill   # investigates stored signals that have no case yet, oldest first
+npm run db:seed -- --tenant <org-id>   # development only: synthetic records + the README navy-fabric signal
+npm run db:investigate -- --tenant <org-id> --backfill   # investigates stored signals that have no case yet
 ```
 
 Restart `npm run dev` after changing `.env.local`.
@@ -972,11 +991,24 @@ off by default (`AI_PROVIDER=none`).
 ```bash
 npm run db:migrate                     # applies 0004_ai_extractions
 # Deterministic mock (not a model), useful for demos:
-AI_PROVIDER=mock npm run db:extract -- --backfill [--limit N]
+AI_PROVIDER=mock npm run db:extract -- --tenant <org-id> --backfill [--limit N]
 # Local model:
 ollama pull qwen2.5:3b
 # then in .env.local: AI_PROVIDER=ollama and OLLAMA_MODEL=qwen2.5:3b
 npm run ai:smoke                       # one synthetic extraction; prints counts only, writes nothing
+```
+
+### 14.11 Ask AI assistant (OpenAI)
+
+Details, limits and the data policy are in `docs/ai-assistant.md` (decision: `docs/adr/0007-openai-assistant.md`).
+Members ask questions from the **Ask AI** page or the header prompt (⌘K / Ctrl+K). An OpenAI model answers
+through read-only, organization-scoped lookup tools; charts and tables show only looked-up records. Nothing is
+sent to OpenAI unless the server has `OPENAI_API_KEY` and `OPENAI_MODEL` **and** a manager turned AI on in
+Settings → Organization. Signal extraction is unchanged and never uses OpenAI.
+
+```bash
+npm run db:migrate                     # applies 0011_ai_assistant
+# .env.local: OPENAI_API_KEY=... and OPENAI_MODEL=...; restart npm run dev
 ```
 
 ---
@@ -1311,7 +1343,7 @@ Deliverables:
 
 **Acceptance criteria:** Tool calls are bounded, tenant-scoped, and auditable. No arbitrary SQL or unrestricted shell tools are exposed.
 
-**Phase 6 status:** implemented. A real MCP server exposes read-only tools over stdio (`npm run mcp`) and authenticated HTTP (`POST /api/mcp` with `MCP_API_KEY`). Tools wrap `BusinessRecordReader` with zod schemas, timeouts, row caps and append-only `tool_calls` audit. HTTPS adapters (`mailbox.v1`, `erp_po.v1`, `carrier.v1`) poll configured base URLs (or the local mock on port 3099); unconfigured connectors show "not configured". Integrations and Live Activity (`?filter=integration`) render persisted tool/connector events with a 5s poll—no fabricated health. See `docs/mcp-and-integrations.md` and ADR 0005.
+**Phase 6 status:** implemented. A real MCP server exposes read-only tools over stdio (`npm run mcp`) and authenticated HTTP (`POST /api/mcp` with `MCP_API_KEY`). Tools wrap `BusinessRecordReader` with zod schemas, timeouts, row caps and append-only `tool_calls` audit. HTTPS adapters (`mailbox.v1`, `erp_po.v1`, `carrier.v1`) poll configured base URLs (or the local mock on port 3099); unconfigured connectors show "not configured". Integrations and Live Activity (`?filter=integration`) render persisted tool/connector events with a 5s poll—no fabricated health. See `docs/mcp-and-integrations.md` and ADR 0005. *Superseded in part:* the generic HTTPS adapters, the mock source server and the shared `MCP_API_KEY` were removed; see "Production organizations and connected sources" below.
 
 ### Phase 7 — Reports and supply-chain visualization
 
@@ -1328,6 +1360,10 @@ Deliverables:
 **Acceptance criteria:** Charts use persisted, correctly defined data; inferred relationships are distinguishable from verified ones; users can navigate from a visualization to the underlying records.
 
 **Phase 7 status:** implemented (close-out). Report metrics are documented in `docs/reports-and-metrics.md` with formulas, windows and sources; the Reports page source line matches fixtures vs persisted store mode. The supply-chain graph shows verified FK edges plus inferred edges from signal reference co-mentions. Graph source sheets link to filtered Investigations (`?ref=`) and Evidence (`?q=`). Export remains disabled. Time-to-detect/resolve and chart libraries are deferred. Data remains synthetic / demo-tenant labelled.
+
+**Production organizations and connected sources status:** implemented. Signup creates an organization (migration `0008`); every page, API key, event and record is scoped to the session's organization, and the runtime has no fixture mode or demo seeding. Managers connect Gmail and Zoho Inventory through OAuth (PKCE for Google, signed and expiring transaction cookie, read-only scopes verified on callback); tokens are encrypted with AES-256-GCM (`INTEGRATIONS_ENCRYPTION_KEY`, migration `0009`). Syncs are bounded (25 records), go through the normal pipeline, and record their outcome as `connector.*` events and `connector_runs` rows. Other catalog providers are shown as "Coming soon". Verified by automated tests with a fake `fetch`; **not yet verified against real Google or Zoho accounts**. See `docs/integrations-oauth.md`.
+
+**Team and organization OAuth apps status:** implemented (migration `0010`). Managers invite members with copyable single-use links (no email is sent), change roles and remove members; membership and role are re-read from the database on every request. Organizations can bring their own Google or Zoho OAuth app; the app that issued a connection's tokens is recorded and reused for callback and refresh, an unreadable saved app never silently falls back to the platform app, and an app cannot be removed while connections use it. Team and app changes are recorded as `member.*` and `oauth_app.*` events in the `access` stage (see `docs/event-schema.md`).
 
 ### Phase 8 — Security, reliability, and shadow pilot
 
@@ -1394,6 +1430,8 @@ Synthetic data is appropriate for development and demonstration, but it must rem
 **Phase 4 status:** a provider interface with a deterministic mock and a loopback-only Ollama adapter extracts candidate facts (`signal-extraction.v1`) from stored signals. Output is schema-validated and grounded in the source text, compared with the rule values and stored append-only in `ai_extractions` (0004) with `extraction.*` events. Suggestions are displayed only; no calculation, triage, claim or case decision uses them. AI is off by default. The Ollama adapter is tested against a mocked HTTP layer; extraction quality with a real local model has not been measured. There is no remote provider and no fallback between providers.
 
 **Phase 5 status:** signed-in roles (`reviewer`, `procurement`, `manager`) are required for the app shell. Review Queue and case proposed-action controls call server actions; the server rejects anonymous, wrong-role and stale-version posts. Synthetic execution never updates suppliers, inventory or purchase orders. `action.execution_completed` does not resolve a case. Reports count stored `outcome.verified` events only. Export and settings edits remain disabled.
+
+**Ask AI status:** an opt-in OpenAI assistant (Ask AI page, ⌘K prompt, Settings toggle, Audit history) is implemented with a read-only tool allowlist, strict output validation and stored history. It was tested against a fake provider only; no real OpenAI call has been made and answer quality is unmeasured.
 
 **UI status:** every primary navigation route is a real page. Unauthenticated visitors see `/login`. Nothing on these pages invents metrics or claims a source is healthy.
 

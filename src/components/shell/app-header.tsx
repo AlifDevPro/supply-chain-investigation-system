@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Fragment } from "react";
 import { UserRound } from "lucide-react";
 import { logout } from "@/app/login/actions";
+import { AskAiBar } from "@/components/assistant/ask-ai-bar";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -24,7 +25,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { DataModeBadge } from "@/components/provenance/data-mode-badge";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { breadcrumbsFor } from "./nav-config";
 import type { ShellIdentity } from "./app-shell";
@@ -33,7 +33,7 @@ export function AppHeader({ identity }: { identity: ShellIdentity }) {
   const pathname = usePathname();
   const crumbs = breadcrumbsFor(pathname);
   return (
-    <header className="sticky top-0 z-20 flex h-[52px] shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-4">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3 sm:px-5">
       <SidebarTrigger className="-ml-1 size-8" aria-label="Toggle navigation" />
       <Separator orientation="vertical" className="mx-1 h-5" />
       <Breadcrumb className="min-w-0 flex-1">
@@ -60,7 +60,7 @@ export function AppHeader({ identity }: { identity: ShellIdentity }) {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <DataModeBadge />
+      <AskAiBar />
       <ThemeToggle />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -71,7 +71,9 @@ export function AppHeader({ identity }: { identity: ShellIdentity }) {
         <DropdownMenuContent align="end" className="w-64">
           <DropdownMenuLabel className="space-y-0.5 font-normal">
             <div className="text-sm font-medium">{identity.displayName}</div>
-            <div className="text-xs text-muted-foreground">Role: {identity.roleLabel}</div>
+            <div className="text-xs text-muted-foreground">
+              {identity.roleLabel} · {identity.organizationName}
+            </div>
             <div className="text-xs text-muted-foreground">{identity.email}</div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />

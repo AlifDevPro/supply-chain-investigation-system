@@ -2,10 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requireSession, SessionError } from "@/lib/auth/session";
+import { SessionError } from "@/lib/auth/session";
 import { recordReviewDecision } from "@/lib/review/decide";
 import { logEvent } from "@/lib/log";
-import { getRuntime } from "@/lib/runtime";
+import { getTenantRuntime, requireMember } from "@/lib/runtime";
 import { AuthorizationDeniedError } from "@/lib/actions/errors";
 import type { ReviewActionState } from "./state";
 
@@ -25,10 +25,8 @@ export async function submitReviewDecision(_previous: ReviewActionState, formDat
   });
   if (!parsed.success) return { status: "error", message: "The review decision was not valid." };
   try {
-    const actor = await requireSession();
-    const runtime = await getRuntime();
-    if (!runtime) return { status: "error", message: "No store is configured." };
-    if (actor.tenantId !== runtime.tenantId) return { status: "error", message: "Not found for this tenant." };
+    const actor = await requireMember();
+    const runtime = await getTenantRuntime(actor.tenantId);
     await recordReviewDecision({
       tenantId: runtime.tenantId,
       caseId: parsed.data.caseId,

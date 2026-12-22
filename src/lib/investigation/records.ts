@@ -3,7 +3,7 @@ import { isoDateSchema } from "@/lib/domain/case";
 import { isoTimestampSchema, unitSchema } from "@/lib/domain/common";
 
 /**
- * Typed views of the SYNTHETIC business records (supabase/migrations/0002_business_records.sql).
+ * Typed views of tenant business records (supabase/migrations/0002_business_records.sql), live or synthetic.
  * Every record carries provenance (`meta`) so evidence can point at the exact row and version it came from.
  * Reader implementations validate rows against these schemas; a malformed row is an error, not a guess.
  */

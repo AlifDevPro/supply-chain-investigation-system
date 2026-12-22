@@ -55,7 +55,7 @@ export function ProposedActionCard({ action, controls }: { action: ProposedActio
   const state = [approveState, rejectState, verifyState].find((s) => s.status !== "idle");
 
   return (
-    <article aria-labelledby={`${action.id}-title`} className="rounded-md border bg-card">
+    <article aria-labelledby={`${action.id}-title`} className="rounded-2xl bg-card shadow-float">
       <div className="space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Chip className="border-dashed border-border-strong bg-surface-sunken text-foreground">{ORIGIN_LABEL[action.origin]}</Chip>

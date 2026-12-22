@@ -84,7 +84,7 @@ export async function recordOutcomeObservation(params: {
     matched: check.matched,
     actorUserId: params.actor.userId,
     at: now,
-    dataMode: "synthetic",
+    dataMode: "live",
   });
   if (!params.markVerified) return check;
   if (!canVerifyOutcome(params.actor.role)) {

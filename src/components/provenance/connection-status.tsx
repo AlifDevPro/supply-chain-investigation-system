@@ -1,15 +1,16 @@
 import { Database, History, Radio, RefreshCw, Unplug, Clock, type LucideIcon } from "lucide-react";
+import { StatusDot, type StatusTone } from "@/components/status/chip";
 import { cn } from "@/lib/utils";
 
 export type ConnectionState = "replay" | "snapshot" | "connected" | "reconnecting" | "stale" | "disconnected";
 
-const CONFIG: Record<ConnectionState, { label: string; Icon: LucideIcon; className: string }> = {
-  replay: { label: "Recorded replay", Icon: History, className: "border-dashed border-border-strong bg-surface-sunken text-foreground" },
-  snapshot: { label: "Persisted snapshot", Icon: Database, className: "border-border-strong bg-card text-foreground" },
-  connected: { label: "Connected", Icon: Radio, className: "border-status-verified/50 bg-status-verified-bg text-status-verified" },
-  reconnecting: { label: "Reconnecting", Icon: RefreshCw, className: "border-status-stale/50 bg-status-stale-bg text-status-stale" },
-  stale: { label: "Stale", Icon: Clock, className: "border-status-stale/50 bg-status-stale-bg text-status-stale" },
-  disconnected: { label: "Disconnected", Icon: Unplug, className: "border-status-conflicted/50 bg-status-conflicted-bg text-status-conflicted" },
+const CONFIG: Record<ConnectionState, { label: string; Icon: LucideIcon; tone: StatusTone }> = {
+  replay: { label: "Recorded replay", Icon: History, tone: "neutral" },
+  snapshot: { label: "Persisted snapshot", Icon: Database, tone: "neutral" },
+  connected: { label: "Connected", Icon: Radio, tone: "good" },
+  reconnecting: { label: "Reconnecting", Icon: RefreshCw, tone: "wait" },
+  stale: { label: "Stale", Icon: Clock, tone: "wait" },
+  disconnected: { label: "Disconnected", Icon: Unplug, tone: "bad" },
 };
 
 /**
@@ -26,14 +27,17 @@ export function ConnectionStatus({
   detail?: string;
   className?: string;
 }) {
-  const { label, Icon, className: tone } = CONFIG[state];
+  const { label, Icon, tone } = CONFIG[state];
   return (
     <span
       role="status"
-      className={cn("inline-flex h-6 items-center gap-1.5 rounded-sm border px-2 text-xs font-medium whitespace-nowrap", tone, className)}
+      className={cn(
+        "inline-flex h-7 items-center gap-1.5 rounded-full bg-card py-1 pr-3 pl-1 text-xs font-medium whitespace-nowrap text-foreground shadow-float",
+        className,
+      )}
       data-connection-state={state}
     >
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      <StatusDot tone={tone} Icon={Icon} />
       {label}
       {detail ? <span className="font-normal opacity-90">· {detail}</span> : null}
     </span>

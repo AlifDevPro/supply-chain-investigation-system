@@ -1,4 +1,4 @@
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 import { InMemoryExtractionRepository, InMemoryInvestigationRepository, InMemorySignalRepository, MemoryDb } from "./memory";
 import { describeExtractionContract } from "./extraction-contract";
 import { InMemoryBusinessRecordReader } from "./memory-records";
@@ -10,6 +10,19 @@ import { InMemoryGovernanceRepository } from "./memory-governance";
 import { describeIntegrationContract } from "./integration-contract";
 import { InMemoryIntegrationRepository } from "./memory-integrations";
 import { makeCase } from "./investigation-contract";
+import { describeConnectionContract } from "./connection-contract";
+import { describeAssistantContract } from "./assistant-contract";
+import { InMemoryAssistantRepository } from "./memory-assistant";
+import { InMemoryConnectionRepository } from "./memory-connections";
+import { describeOrganizationContract } from "./organization-contract";
+import { InMemoryOrganizationRepository } from "./memory-organizations";
+
+describeOrganizationContract("in-memory", async () => ({ orgs: new InMemoryOrganizationRepository(new MemoryDb()) }));
+
+const owner = (tenantId: string) => ({
+  tenantId, id: "USR-OWNER", email: `owner@${tenantId}.test`, displayName: "Owner", role: "manager" as const,
+  passwordHash: null, googleSub: `sub-${tenantId}`, disabledAt: null, createdAt: "2026-10-24T08:00:00.000Z", dataMode: "live" as const,
+});
 
 describeSignalRepositoryContract("in-memory", async () => ({ repo: new InMemorySignalRepository() }));
 
@@ -51,5 +64,31 @@ describeIntegrationContract("in-memory", async () => {
   return {
     integrations: new InMemoryIntegrationRepository(db),
     ensureTenant: (id) => signals.ensureTenant(id, id),
+  };
+});
+
+describeConnectionContract("in-memory", async () => {
+  const db = new MemoryDb();
+  const signals = new InMemorySignalRepository(db);
+  const governance = new InMemoryGovernanceRepository(db);
+  return {
+    connections: new InMemoryConnectionRepository(db),
+    ensureTenantWithUser: async (id) => {
+      await signals.ensureTenant(id, id);
+      await governance.upsertUser(owner(id));
+    },
+  };
+});
+
+describeAssistantContract("in-memory", async () => {
+  const db = new MemoryDb();
+  const signals = new InMemorySignalRepository(db);
+  const governance = new InMemoryGovernanceRepository(db);
+  return {
+    assistant: new InMemoryAssistantRepository(db),
+    ensureTenantWithUser: async (id) => {
+      await signals.ensureTenant(id, id);
+      await governance.upsertUser(owner(id));
+    },
   };
 });

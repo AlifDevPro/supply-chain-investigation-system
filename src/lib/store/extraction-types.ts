@@ -1,3 +1,4 @@
+import type { DataMode } from "@/lib/domain/common";
 import { z } from "zod";
 import { EXTRACTION_FIELDS } from "@/lib/ai/extraction-schema";
 import type { ExtractionOutcome } from "@/lib/ai/extract";
@@ -9,7 +10,7 @@ export interface StoredExtraction extends ExtractionOutcome {
   id: string;
   signalId: string;
   createdAt: string;
-  dataMode: "synthetic";
+  dataMode: DataMode;
 }
 
 export interface ExtractionKey {

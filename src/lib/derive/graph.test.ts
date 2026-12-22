@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { SNAPSHOT_AT } from "@/fixtures/dataset";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { SNAPSHOT_AT } from "@/test/fixtures/dataset";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 import type { CatalogSnapshot } from "@/lib/store/catalog-types";
 import { catalogGraph, signalMentionEdges } from "./graph";
 

@@ -22,6 +22,11 @@ export function canApprove(role: Role, required: Role): boolean {
   return required === "reviewer";
 }
 
+/** Only a manager may connect or disconnect sources, and create or revoke organization API keys. */
+export function canManageOrganization(role: Role): boolean {
+  return role === "manager";
+}
+
 /** Only a manager may record `outcome.verified`. */
 export function canVerifyOutcome(role: Role): boolean {
   return role === "manager";

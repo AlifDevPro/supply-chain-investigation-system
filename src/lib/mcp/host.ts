@@ -57,7 +57,7 @@ function draft(
     retryCount: 0,
     errorClass,
     metadata,
-    dataMode: "synthetic",
+    dataMode: "live",
   };
 }
 
@@ -120,7 +120,7 @@ export async function invokeTool(
       errorClass: null,
       metadata: { truncated: outcome.truncated, rows: outcome.rowCount },
       at: finishedAt,
-      dataMode: "synthetic",
+      dataMode: "live",
     });
     await deps.signals.transaction((tx) =>
       tx.insertEvents(deps.tenantId, [
@@ -153,7 +153,7 @@ export async function invokeTool(
       errorClass: code,
       metadata: { reason: code },
       at: finishedAt,
-      dataMode: "synthetic",
+      dataMode: "live",
     });
     await deps.signals.transaction((tx) =>
       tx.insertEvents(deps.tenantId, [

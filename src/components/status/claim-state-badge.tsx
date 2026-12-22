@@ -9,54 +9,52 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { ClaimState } from "@/lib/domain";
-import { cn } from "@/lib/utils";
-import { Chip } from "./chip";
+import { StatusChip, type StatusTone } from "./chip";
 
 /**
- * Claim / verification state. Never relies on color alone: every state has a distinct icon,
- * a text label and its own border style (solid, dashed, dotted, thick).
+ * Claim / verification state. Never relies on color alone: every state has a distinct icon and a text label.
  */
-export const CLAIM_STATE_CONFIG: Record<ClaimState, { label: string; Icon: LucideIcon; className: string; description: string }> = {
+export const CLAIM_STATE_CONFIG: Record<ClaimState, { label: string; Icon: LucideIcon; tone: StatusTone; description: string }> = {
   verified: {
     label: "Verified",
     Icon: CircleCheck,
-    className: "border-status-verified/50 bg-status-verified-bg text-status-verified",
+    tone: "good",
     description: "Supported by authoritative evidence or a completed verification.",
   },
   reported: {
     label: "Reported",
     Icon: Quote,
-    className: "border-border-strong bg-status-reported-bg text-status-reported",
+    tone: "neutral",
     description: "Stated by a source but not independently confirmed.",
   },
   inferred: {
     label: "Inferred",
     Icon: GitBranch,
-    className: "border-dashed border-status-inferred/60 bg-status-inferred-bg text-status-inferred",
+    tone: "moss",
     description: "Derived from evidence through a documented inference.",
   },
   assumed: {
     label: "Assumed",
     Icon: CircleDotDashed,
-    className: "border-dotted border-status-assumed/70 bg-status-assumed-bg text-status-assumed",
+    tone: "muted",
     description: "Temporarily accepted for analysis; not verified.",
   },
   unknown: {
     label: "Unknown",
     Icon: CircleQuestionMark,
-    className: "border-dotted border-border-strong bg-status-unknown-bg text-status-unknown",
+    tone: "muted",
     description: "Required information is unavailable.",
   },
   conflicted: {
     label: "Conflicted",
     Icon: Split,
-    className: "border-2 border-status-conflicted/60 bg-status-conflicted-bg text-status-conflicted",
+    tone: "bad",
     description: "Relevant sources disagree.",
   },
   stale: {
     label: "Stale",
     Icon: Clock,
-    className: "border-status-stale/50 bg-status-stale-bg text-status-stale",
+    tone: "wait",
     description: "May no longer reflect current conditions.",
   },
 };
@@ -70,11 +68,6 @@ export const CLAIM_STATE_DESCRIPTION: Record<ClaimState, string> = Object.fromEn
 ) as Record<ClaimState, string>;
 
 export function ClaimStateBadge({ state, className }: { state: ClaimState; className?: string }) {
-  const { label, Icon, className: tone, description } = CLAIM_STATE_CONFIG[state];
-  return (
-    <Chip className={cn(tone, className)} title={description} data-claim-state={state}>
-      <Icon aria-hidden="true" />
-      {label}
-    </Chip>
-  );
+  const { label, Icon, tone, description } = CLAIM_STATE_CONFIG[state];
+  return <StatusChip tone={tone} Icon={Icon} label={label} className={className} title={description} data-claim-state={state} />;
 }

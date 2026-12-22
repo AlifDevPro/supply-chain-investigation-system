@@ -15,9 +15,17 @@ export const STAGES = [
   "action",
   "verified",
   "integration",
+  "access",
+  "assistant",
 ] as const;
 export const stageSchema = z.enum(STAGES);
 export type Stage = z.infer<typeof stageSchema>;
+
+/**
+ * Stages a signal passes through. `access` (team and AI settings changes) and `assistant` (Ask AI questions) are
+ * recorded for audit but are not part of a signal's flow.
+ */
+export const PIPELINE_STAGES = STAGES.filter((s): s is Exclude<Stage, "access" | "assistant"> => s !== "access" && s !== "assistant");
 
 export const STAGE_LABELS: Record<Stage, string> = {
   received: "Received",
@@ -32,6 +40,8 @@ export const STAGE_LABELS: Record<Stage, string> = {
   action: "Action",
   verified: "Outcome verified",
   integration: "Integration",
+  access: "Team and access",
+  assistant: "Ask AI",
 };
 
 /** Conventional names from AGENTS.md section 11. The schema is documented in docs/event-schema.md. */
@@ -57,9 +67,22 @@ export const eventTypeSchema = z.enum([
   "tool.called",
   "tool.completed",
   "tool.failed",
+  "connector.connected",
+  "connector.disconnected",
   "connector.poll_started",
   "connector.poll_completed",
   "connector.poll_failed",
+  "member.invited",
+  "member.joined",
+  "member.role_changed",
+  "member.removed",
+  "member.invite_revoked",
+  "oauth_app.saved",
+  "oauth_app.removed",
+  "ai.enabled",
+  "ai.disabled",
+  "assistant.answered",
+  "assistant.failed",
 ]);
 export type EventType = z.infer<typeof eventTypeSchema>;
 

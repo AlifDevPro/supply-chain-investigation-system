@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { evidence2041 } from "@/fixtures/investigation-2041";
-import { cases, events, SNAPSHOT_AT } from "@/fixtures/dataset";
+import { evidence2041 } from "@/test/fixtures/investigation-2041";
+import { cases, events, SNAPSHOT_AT } from "@/test/fixtures/dataset";
 import { signalToRecord } from "@/lib/data/records";
-import { signals } from "@/fixtures/dataset";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { signals } from "@/test/fixtures/dataset";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 import { emptyCatalog } from "@/lib/store/catalog-types";
 import { auditTrail, filterAudit } from "./audit";
 import { catalogGraph, expandableNodeIds, focusGraph } from "./graph";

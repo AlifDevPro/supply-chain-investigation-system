@@ -1,9 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
-import { SNAPSHOT_AT } from "@/fixtures/dataset";
+import { SNAPSHOT_AT } from "@/test/fixtures/dataset";
 import { catalogGraph, expandableNodeIds, focusGraph, graphFocusOptions, signalMentionEdges } from "@/lib/derive";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 import { emptyCatalog } from "@/lib/store/catalog-types";
 import { axeViolations } from "@/test/axe";
 import { SupplyGraphView } from "./supply-graph";
@@ -24,7 +24,8 @@ describe("SupplyGraphView", () => {
     expect(screen.getByRole("table", { name: "Relationships in this view" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Navy cotton twill/ })).toBeInTheDocument();
     expect(full.edges.some((e) => e.relationship === "inferred")).toBe(true);
-    expect(screen.getByText(/labelled inferred/i)).toBeInTheDocument();
+    expect(screen.getByText("Verified · foreign key")).toBeInTheDocument();
+    expect(screen.getByText("Inferred · signal mention")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Expand one hop" })).toBeNull();
     expect(await axeViolations(container)).toEqual([]);
   });

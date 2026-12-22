@@ -21,10 +21,11 @@ export function FreshnessIndicator({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 text-xs",
-        stale ? "font-medium text-status-stale" : "text-muted-foreground",
+        "inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs shadow-xs",
+        stale ? "border-status-stale/40 font-medium text-status-stale" : "text-muted-foreground",
         className,
       )}
+      title={source}
       data-stale={stale ? "true" : "false"}
     >
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
@@ -34,7 +35,7 @@ export function FreshnessIndicator({
         <time dateTime={asOf} className="font-mono">
           {formatDateTime(asOf)}
         </time>
-        <span className="hidden sm:inline"> · {source}</span>
+        <span className="sr-only"> from {source}</span>
       </span>
     </span>
   );

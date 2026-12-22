@@ -24,7 +24,7 @@ export function EntityChain({
         const edge = next ? edges.find((e) => e.from === n.id && e.to === next.id) : undefined;
         return (
           <li key={n.id}>
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-card px-3 py-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/70 px-3 py-2">
               <div className="min-w-0">
                 <div className="text-xs text-muted-foreground">{humanize(n.kind)}</div>
                 <div className="text-dense font-medium text-foreground">{n.label}</div>

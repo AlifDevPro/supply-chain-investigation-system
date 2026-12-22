@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
-import { cases, signals, SNAPSHOT_AT } from "@/fixtures/dataset";
+import { cases, signals, SNAPSHOT_AT } from "@/test/fixtures/dataset";
 import { signalToRecord } from "@/lib/data/records";
 import { buildReviewQueue } from "@/lib/derive";
 import { axeViolations } from "@/test/axe";

@@ -1,5 +1,4 @@
 import { PageHeader } from "@/components/common/page-header";
-import { DemoDataNotice } from "@/components/provenance/data-mode-badge";
 import { FreshnessIndicator } from "@/components/provenance/freshness-indicator";
 import { DataErrorView } from "@/components/states/data-error-view";
 import { EmptyState, StaleDataBanner } from "@/components/states/state-views";
@@ -15,6 +14,7 @@ export function ExploreFrame({
   emptyTitle,
   emptyBody,
   isEmpty,
+  emptyView,
   children,
 }: {
   title: string;
@@ -23,7 +23,9 @@ export function ExploreFrame({
   error?: unknown;
   what: string;
   emptyTitle?: string;
-  emptyBody?: string;
+  emptyBody?: React.ReactNode;
+  /** Replaces the generic empty state, e.g. with the connect-a-source prompt. */
+  emptyView?: React.ReactNode;
   isEmpty?: boolean;
   children?: React.ReactNode;
 }) {
@@ -34,9 +36,8 @@ export function ExploreFrame({
         description={description}
         actions={freshness ? <FreshnessIndicator asOf={freshness.asOf} source={freshness.source} stale={freshness.stale} /> : null}
       />
-      <DemoDataNotice />
       {freshness?.stale && freshness.note ? <StaleDataBanner>{freshness.note}</StaleDataBanner> : null}
-      {error ? <DataErrorView error={error} what={what} /> : isEmpty ? <EmptyState title={emptyTitle ?? "Nothing here"}>{emptyBody}</EmptyState> : children}
+      {error ? <DataErrorView error={error} what={what} /> : isEmpty ? (emptyView ?? <EmptyState title={emptyTitle ?? "Nothing here"}>{emptyBody}</EmptyState>) : children}
     </div>
   );
 }

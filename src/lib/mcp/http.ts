@@ -1,16 +1,12 @@
 import "server-only";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { getEnv } from "@/lib/env";
+import { resolveApiKeyTenant } from "@/lib/auth/api-keys";
 import { logEvent } from "@/lib/log";
-import { getMcpLimiter, getRuntime, mcpHostDeps } from "@/lib/runtime";
+import { forTenant, getMcpLimiter, getRuntime, mcpHostDeps } from "@/lib/runtime";
 import { createMcpServer } from "./create-server";
 
 const digest = (text: string) => createHash("sha256").update(text, "utf8").digest();
-
-function keysMatch(presented: string, expected: string): boolean {
-  return timingSafeEqual(digest(presented), digest(expected));
-}
 
 function bearer(request: Request): string | null {
   const match = request.headers.get("authorization")?.match(/^Bearer\s+(\S+)$/i);
@@ -25,17 +21,18 @@ function json(status: number, body: unknown, headers?: HeadersInit): Response {
 }
 
 /**
- * Authenticated MCP over Streamable HTTP (JSON responses). Tenant always comes from DEMO_TENANT_ID.
+ * Authenticated MCP over Streamable HTTP (JSON responses). The organization comes from the MCP key row.
  */
 export async function handleMcpHttp(request: Request): Promise<Response> {
-  const env = getEnv();
-  if (!env.MCP_API_KEY) {
-    logEvent("warn", "mcp.disabled");
-    return json(503, { error: { code: "mcp_disabled", message: "MCP is not configured." } });
-  }
-
   const presented = bearer(request);
-  if (presented === null || !keysMatch(presented, env.MCP_API_KEY)) {
+  let base;
+  try {
+    base = await getRuntime();
+  } catch {
+    return json(503, { error: { code: "store_unavailable", message: "The store is unavailable." } });
+  }
+  const tenantId = presented === null ? null : await resolveApiKeyTenant(base.organizations, "mcp", presented);
+  if (presented === null || tenantId === null) {
     logEvent("warn", "mcp.unauthorized");
     return json(401, { error: { code: "unauthorized", message: "A valid MCP bearer key is required." } }, {
       "www-authenticate": "Bearer",
@@ -50,11 +47,7 @@ export async function handleMcpHttp(request: Request): Promise<Response> {
     });
   }
 
-  const runtime = await getRuntime();
-  if (!runtime) {
-    return json(503, { error: { code: "store_unavailable", message: "No store is configured for MCP." } });
-  }
-
+  const runtime = forTenant(base, tenantId);
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
   const server = createMcpServer(mcpHostDeps(runtime), { kind: "mcp_key", id: "mcp_key" });
   await server.connect(transport);

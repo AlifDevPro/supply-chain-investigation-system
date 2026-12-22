@@ -64,7 +64,7 @@ export async function recordReviewDecision(params: {
     rationale: params.rationale.slice(0, 600),
     actorUserId: params.actor.userId,
     at: now,
-    dataMode: "synthetic",
+    dataMode: "live",
   });
   if (!detail || !target) return;
   await params.investigations.transaction(async (tx) => {

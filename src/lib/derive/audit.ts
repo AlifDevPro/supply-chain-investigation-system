@@ -32,6 +32,17 @@ const TYPE_ACTION: Partial<Record<EventType, string>> = {
   "action.execution_completed": "Action execution completed",
   "action.execution_failed": "Action execution failed",
   "outcome.verified": "Outcome verified",
+  "member.invited": "Member invited",
+  "member.joined": "Member joined",
+  "member.role_changed": "Role changed",
+  "member.removed": "Member removed",
+  "member.invite_revoked": "Invite revoked",
+  "oauth_app.saved": "OAuth app saved",
+  "oauth_app.removed": "OAuth app removed",
+  "ai.enabled": "AI turned on",
+  "ai.disabled": "AI turned off",
+  "assistant.answered": "AI question answered",
+  "assistant.failed": "AI question failed",
 };
 
 function actorOf(e: InvestigationEvent): string {

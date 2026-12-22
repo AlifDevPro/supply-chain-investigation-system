@@ -1,6 +1,7 @@
 import { CLAIM_STATES, type ClaimState } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 import { CLAIM_STATE_CONFIG } from "./claim-state-badge";
+import { StatusDot } from "./chip";
 
 /**
  * Compact verification posture for a case: one icon + count per claim state that is present.
@@ -10,13 +11,13 @@ export function ClaimSummary({ counts, className }: { counts: Record<ClaimState,
   const present = CLAIM_STATES.filter((s) => counts[s] > 0);
   if (present.length === 0) return <span className="text-xs text-text-tertiary">No claims recorded</span>;
   return (
-    <ul className={cn("flex flex-wrap items-center gap-x-2 gap-y-1", className)} aria-label="Claims by verification state">
+    <ul className={cn("flex flex-wrap items-center gap-x-2.5 gap-y-1", className)} aria-label="Claims by verification state">
       {present.map((s) => {
-        const { Icon, label, className: tone } = CLAIM_STATE_CONFIG[s];
+        const { Icon, label, tone } = CLAIM_STATE_CONFIG[s];
         return (
-          <li key={s} className={cn("inline-flex items-center gap-1 rounded-sm border px-1 text-xs", tone)} title={label}>
-            <Icon aria-hidden="true" className="size-3" />
-            <span className="font-mono tabular-nums">{counts[s]}</span>
+          <li key={s} className="inline-flex items-center gap-1 text-xs text-muted-foreground" title={label}>
+            <StatusDot tone={tone} Icon={Icon} />
+            <span className="font-mono text-foreground tabular-nums">{counts[s]}</span>
             <span className="sr-only">{label.toLowerCase()}</span>
           </li>
         );

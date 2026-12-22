@@ -6,6 +6,7 @@ export type ShellIdentity = {
   displayName: string;
   email: string;
   roleLabel: string;
+  organizationName: string;
 };
 
 /**
@@ -28,10 +29,10 @@ export function AppShell({ children, identity }: { children: React.ReactNode; id
       >
         Skip to main content
       </a>
-      <AppSidebar />
+      <AppSidebar identity={identity} />
       <SidebarInset className="min-w-0 bg-background">
         <AppHeader identity={identity} />
-        <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 outline-none sm:px-6">
+        <main id="main-content" tabIndex={-1} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 outline-none sm:px-8 sm:py-8">
           {children}
         </main>
       </SidebarInset>

@@ -158,7 +158,7 @@ describe("approval and synthetic execution", () => {
       tenantId: "tenant-demo", actionId: action.id, version: action.version, actor: manager,
       governance: runtime.governance, investigations: runtime.investigations, reader: runtime.reader, now: new Date(),
     });
-    const dataset = (await import("@/lib/investigation/seed-records")).syntheticBusinessDataset(new Date("2026-10-24T06:00:00.000Z"));
+    const dataset = (await import("@/test/seed-records")).syntheticBusinessDataset(new Date("2026-10-24T06:00:00.000Z"));
     dataset.balances = dataset.balances.map((b) => (b.materialId === "NV-4410" ? { ...b, onHand: b.onHand + 25 } : b));
     (runtime.reader as InMemoryBusinessRecordReader).load("tenant-demo", dataset, "2026-10-24T12:00:00.000Z");
     const verified = await recordOutcomeObservation({

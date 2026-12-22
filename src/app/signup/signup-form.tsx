@@ -12,7 +12,11 @@ export function SignupForm({ next }: { next: string }) {
     <form action={action} className="space-y-4">
       <input type="hidden" name="next" value={next} />
       <label className="block space-y-1 text-sm">
-        <span className="text-muted-foreground">Name</span>
+        <span className="text-muted-foreground">Organization</span>
+        <Input name="organizationName" type="text" autoComplete="organization" required minLength={2} maxLength={120} placeholder="e.g. Northwind Apparel Ltd." />
+      </label>
+      <label className="block space-y-1 text-sm">
+        <span className="text-muted-foreground">Your name</span>
         <Input name="displayName" type="text" autoComplete="name" required maxLength={80} />
       </label>
       <label className="block space-y-1 text-sm">
@@ -28,7 +32,7 @@ export function SignupForm({ next }: { next: string }) {
         <Input name="confirm" type="password" autoComplete="new-password" required minLength={8} maxLength={200} />
       </label>
       <Button type="submit" className="w-full" disabled={pending}>
-        {pending ? "Creating account…" : "Create account"}
+        {pending ? "Creating workspace…" : "Create workspace"}
       </Button>
       <div aria-live="polite" className="min-h-5 text-sm text-status-conflicted">
         {state.status === "error" ? state.message : null}

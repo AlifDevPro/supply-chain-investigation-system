@@ -1,10 +1,10 @@
 import { z } from "zod";
 
 /**
- * Every record in Phase 1 is synthetic. The marker lives in the data itself so a
- * fixture can never be mistaken for operational data by code that forgets the UI label.
+ * `live`: produced from a connected source or by the platform itself. `synthetic`: seed and test data only.
+ * The marker lives in the data so test data can never be mistaken for operational data.
  */
-export const dataModeSchema = z.literal("synthetic");
+export const dataModeSchema = z.enum(["live", "synthetic"]);
 export type DataMode = z.infer<typeof dataModeSchema>;
 
 export const isoTimestampSchema = z.iso.datetime({ offset: true });

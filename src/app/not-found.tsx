@@ -8,7 +8,7 @@ export default function NotFound() {
       title="Page or record not found"
       actions={
         <Button asChild variant="outline" size="sm">
-          <Link href="/">Back to Overview</Link>
+          <Link href="/overview">Back to Overview</Link>
         </Button>
       }
     >

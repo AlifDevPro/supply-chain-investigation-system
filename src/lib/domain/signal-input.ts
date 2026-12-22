@@ -71,7 +71,7 @@ export const signalInputSchema = z.strictObject({
       varianceDetected: z.boolean().optional(),
     })
     .optional(),
-  dataMode: dataModeSchema,
+  dataMode: dataModeSchema.default("live"),
 });
 export type SignalInput = z.infer<typeof signalInputSchema>;
 

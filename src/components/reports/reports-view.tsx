@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BarList } from "@/components/common/bar-list";
+import { InfoHint } from "@/components/common/info-hint";
 import { MetricCard } from "@/components/common/metric-card";
 import { Panel } from "@/components/common/panel";
 import { Button } from "@/components/ui/button";
@@ -23,23 +24,27 @@ export function ReportsView({
   const window = metrics.windowLabel;
   return (
     <div className="space-y-5">
-      <p className="text-dense text-muted-foreground">{source}</p>
-      <div className="flex flex-wrap gap-2" role="navigation" aria-label="Report time window">
-        {(Object.keys(WINDOW_LABEL) as ReportWindow[]).map((w) => (
-          <Button key={w} asChild size="sm" variant={metrics.window === w ? "default" : "outline"}>
-            <Link href={w === "all" ? "/reports" : `/reports?window=${w}`} aria-current={metrics.window === w ? "page" : undefined}>
-              {w === "24h" ? "24 hours" : w === "7d" ? "7 days" : "All records"}
-            </Link>
-          </Button>
-        ))}
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap gap-2" role="navigation" aria-label="Report time window">
+          {(Object.keys(WINDOW_LABEL) as ReportWindow[]).map((w) => (
+            <Button key={w} asChild size="sm" variant={metrics.window === w ? "default" : "outline"}>
+              <Link href={w === "all" ? "/reports" : `/reports?window=${w}`} aria-current={metrics.window === w ? "page" : undefined}>
+                {w === "24h" ? "24 hours" : w === "7d" ? "7 days" : "All records"}
+              </Link>
+            </Button>
+          ))}
+        </div>
+        <span className="max-w-full truncate rounded-full bg-muted px-2.5 py-1 text-xs text-muted-foreground" title={source}>
+          {source}
+        </span>
       </div>
 
       <section aria-labelledby="operational-title" className="space-y-3">
-        <h2 id="operational-title" className="text-base font-semibold">
+        <h2 id="operational-title" className="flex items-center gap-1.5 text-base font-semibold">
           Operational events
+          <InfoHint label="Operational events">Counts of stored processing events in this window.</InfoHint>
         </h2>
-        <p className="text-dense text-muted-foreground">Counts of stored processing events in this window.</p>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           <MetricCard
             label="Signals in window"
             value={metrics.signalsInWindow}
@@ -93,12 +98,11 @@ export function ReportsView({
       </section>
 
       <section aria-labelledby="estimates-title" className="space-y-3">
-        <h2 id="estimates-title" className="text-base font-semibold">
+        <h2 id="estimates-title" className="flex items-center gap-1.5 text-base font-semibold">
           Estimates
+          <span className="rounded-full bg-status-stale/10 px-2 py-0.5 text-xs font-medium text-status-stale">Not confirmed outcomes</span>
+          <InfoHint label="Estimates">Figures that mix verified and provisional inputs. They are not confirmed outcomes.</InfoHint>
         </h2>
-        <p className="text-dense text-muted-foreground">
-          Figures that mix verified and provisional inputs. They are not confirmed outcomes.
-        </p>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard
             label="Verified impact"
@@ -134,21 +138,37 @@ export function ReportsView({
         </Panel>
       </section>
 
-      <section aria-labelledby="outcomes-title" className="space-y-2 rounded-md border bg-card p-4">
-        <h2 id="outcomes-title" className="text-base font-semibold">
-          Verified outcomes
-        </h2>
-        <p className="text-dense text-muted-foreground">
-          {metrics.verifiedOutcomes === 0
-            ? "None are recorded. An outcome is counted only after an independent verify-outcome.v1 check and a manager-recorded outcome.verified event. Execution completed is not verification."
-            : `${metrics.verifiedOutcomes} outcome.verified event${metrics.verifiedOutcomes === 1 ? "" : "s"} in this window.`}
-        </p>
-        <p className="text-dense text-muted-foreground">
-          Verification rate:{" "}
-          {metrics.verificationRate.rate === null
-            ? "not measured (no action.execution_completed events in this window)."
-            : `${Math.round(metrics.verificationRate.rate * 100)}% (${metrics.verificationRate.numerator} verified ÷ ${metrics.verificationRate.denominator} executions completed).`}
-        </p>
+      <section aria-labelledby="outcomes-title" className="flex flex-wrap items-center gap-x-6 gap-y-3 rounded-2xl bg-card p-5 shadow-float">
+        <div>
+          <h2 id="outcomes-title" className="flex items-center gap-1.5 text-base font-semibold">
+            Verified outcomes
+            <InfoHint label="Verified outcomes">
+              An outcome is counted only after an independent verify-outcome.v1 check and a manager-recorded outcome.verified event. Execution
+              completed is not verification.
+            </InfoHint>
+          </h2>
+          <p className="num mt-1 text-3xl font-semibold tabular-nums">
+            {metrics.verifiedOutcomes === 0 ? <span className="text-base font-normal text-muted-foreground">None recorded</span> : metrics.verifiedOutcomes}
+          </p>
+        </div>
+        <div className="rounded-xl bg-muted/60 px-4 py-2.5">
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            Verification rate
+            <InfoHint label="Verification rate">Verified outcomes ÷ action.execution_completed events in this window.</InfoHint>
+          </p>
+          <p className="num text-lg font-semibold tabular-nums">
+            {metrics.verificationRate.rate === null ? (
+              <span className="text-sm font-normal text-muted-foreground">not measured</span>
+            ) : (
+              `${Math.round(metrics.verificationRate.rate * 100)}%`
+            )}
+          </p>
+          {metrics.verificationRate.rate !== null ? (
+            <p className="text-xs text-muted-foreground">
+              {metrics.verificationRate.numerator} / {metrics.verificationRate.denominator} executions
+            </p>
+          ) : null}
+        </div>
       </section>
     </div>
   );

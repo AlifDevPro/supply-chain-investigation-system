@@ -1,5 +1,5 @@
 import type { InvestigationDeps } from "@/lib/investigation/run";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 import type { Runtime, StoreMode } from "@/lib/runtime";
 import type { AiConfig } from "@/lib/ai/config";
 import { MockProvider } from "@/lib/ai/mock";
@@ -13,6 +13,13 @@ import { InMemoryGovernanceRepository } from "@/lib/store/memory-governance";
 import { InMemoryIntegrationRepository } from "@/lib/store/memory-integrations";
 import { InMemoryBusinessRecordReader } from "@/lib/store/memory-records";
 import { seedDemoUsers } from "@/lib/auth/seed-users";
+import { InMemoryOrganizationRepository } from "@/lib/store/memory-organizations";
+import { InMemoryConnectionRepository } from "@/lib/store/memory-connections";
+import { createTokenVault } from "@/lib/integrations/crypto";
+import { InMemoryAssistantRepository } from "@/lib/store/memory-assistant";
+
+/** Test-only 32-byte key. Never used outside tests. */
+export const TEST_VAULT_KEY = "0f".repeat(32);
 
 export const MOCK_AI: AiConfig = { provider: new MockProvider(), timeoutMs: 1000, maxRetries: 1 };
 export const AI_OFF: AiConfig = { provider: null, timeoutMs: 1000, maxRetries: 1 };
@@ -46,6 +53,12 @@ export async function memoryRuntime(
     db, mode, repo, investigations, reader, catalog: reader, inspector: null, tenantId, ai,
     extractions: new InMemoryExtractionRepository(db), governance,
     integrations: new InMemoryIntegrationRepository(db),
+    organizations: new InMemoryOrganizationRepository(db),
+    connections: new InMemoryConnectionRepository(db),
+    records: reader,
+    vault: createTokenVault(TEST_VAULT_KEY),
+    assistant: new InMemoryAssistantRepository(db),
+    chatModel: null,
     caseIndex: { openCases: () => investigations.openCaseReferences(tenantId) },
   };
 }

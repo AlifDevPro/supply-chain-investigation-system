@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { InfoHint } from "@/components/common/info-hint";
 import { DataTable } from "@/components/common/data-table";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -65,16 +66,14 @@ export function SupplyGraphView({
       {truncated ? (
         <p className="text-dense text-muted-foreground">The catalog was truncated at 500 rows per table. Only the first rows are shown.</p>
       ) : null}
-      {graph.focused ? (
-        <p className="text-dense text-muted-foreground">
-          One hop from the selected record. Use Expand on a node to add its neighbours. Verified links cite a foreign-key column;
-          inferred links (from a signal mention only) are labelled inferred.
-        </p>
-      ) : (
-        <p className="text-dense text-muted-foreground">
-          Verified links cite a foreign-key column. Inferred links (from a signal mention only) are labelled inferred.
-        </p>
-      )}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="rounded-full bg-status-verified/10 px-2.5 py-1 font-medium text-status-verified">Verified · foreign key</span>
+        <span className="rounded-full border border-dashed px-2.5 py-1 font-medium text-muted-foreground">Inferred · signal mention</span>
+        <InfoHint label="Graph links">
+          {graph.focused ? "One hop from the selected record. Use Expand on a node to add its neighbours. " : ""}
+          Verified links cite a foreign-key column. Inferred links come only from a signal mentioning a record and are labelled inferred.
+        </InfoHint>
+      </div>
       <div className="flex flex-wrap gap-2" role="navigation" aria-label="Graph focus">
         {options.map((o) => {
           const href = o.kind === "all" ? "/graph" : `/graph?focus=${o.kind}&id=${encodeURIComponent(o.id)}`;
@@ -89,7 +88,7 @@ export function SupplyGraphView({
         })}
       </div>
 
-      <div className="overflow-x-auto rounded-md border bg-card p-3">
+      <div className="overflow-x-auto rounded-2xl bg-card p-4 shadow-float">
         <div className="grid min-w-[56rem] grid-cols-6 gap-3">
           {COLUMNS.map((kind) => (
             <div key={kind} className="space-y-2">

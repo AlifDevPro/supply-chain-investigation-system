@@ -69,7 +69,7 @@ export async function executeSynthetic(params: {
       idempotencyKey: key,
       actorUserId: params.actor.userId,
       at: startedAt,
-      dataMode: "synthetic",
+      dataMode: "live",
     });
   } catch (error) {
     if (!(error instanceof UniqueViolationError)) throw error;
@@ -93,7 +93,7 @@ export async function executeSynthetic(params: {
     matched: false,
     actorUserId: params.actor.userId,
     at: finishedAt,
-    dataMode: "synthetic",
+    dataMode: "live",
   });
   await params.investigations.transaction(async (tx) => {
     if (current && after && current.state !== after.case.state) await tx.updateCase(current);

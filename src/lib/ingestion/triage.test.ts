@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixtureCaseReferenceIndex } from "@/fixtures/case-references";
+import { fixtureCaseReferenceIndex } from "@/test/fixtures/case-references";
 import { makeNormalized } from "./test-helpers";
 import { triageSignal, TRIAGE_VERSION, type CaseReferenceIndex } from "./triage";
 

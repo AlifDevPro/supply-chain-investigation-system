@@ -66,7 +66,7 @@ async function investigate(
           retryCount: 0,
           errorClass,
           metadata: { actor: "system", stored: true },
-          dataMode: "synthetic",
+          dataMode: "live",
         }]),
       );
     } catch {

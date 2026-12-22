@@ -7,7 +7,7 @@ import { safeNext } from "@/lib/auth/safe-next";
 import { clearSessionCookie, writeSessionCookie } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
 import { logEvent } from "@/lib/log";
-import { getGovernance, getLoginLimiter } from "@/lib/runtime";
+import { getAccountStores, getLoginLimiter } from "@/lib/runtime";
 import type { LoginState } from "./state";
 
 const FAIL = "Email or password is incorrect.";
@@ -28,9 +28,8 @@ export async function login(_previous: LoginState, formData: FormData): Promise<
   const limited = getLoginLimiter().check("login");
   if (!limited.allowed) return { status: "error", message: "Too many sign-in attempts. Wait a minute and try again." };
   try {
-    const store = await getGovernance();
-    if (!store) return { status: "error", message: FAIL };
-    const user = await store.governance.getUserByEmail(store.tenantId, parsed.data.email.toLowerCase());
+    const { orgs } = await getAccountStores();
+    const user = await orgs.findUserByEmail(parsed.data.email.toLowerCase());
     if (!user || user.disabledAt) {
       logEvent("info", "auth.login.failed", { reason: "unknown_or_disabled" });
       return { status: "error", message: FAIL };

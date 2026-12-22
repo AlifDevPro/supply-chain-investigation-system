@@ -6,9 +6,9 @@ import { approveAction, rejectAction } from "@/lib/actions/approve";
 import { executeSynthetic } from "@/lib/actions/execute";
 import { recordOutcomeObservation } from "@/lib/actions/verify";
 import { ActionNotFoundError, AuthorizationDeniedError, StaleApprovalError } from "@/lib/actions/errors";
-import { requireSession, SessionError } from "@/lib/auth/session";
+import { SessionError } from "@/lib/auth/session";
 import { logEvent } from "@/lib/log";
-import { getRuntime } from "@/lib/runtime";
+import { getTenantRuntime, requireMember } from "@/lib/runtime";
 import type { ActionActionState } from "./action-state";
 
 const approveSchema = z.object({
@@ -28,10 +28,8 @@ function fail(error: unknown): ActionActionState {
 }
 
 async function gate() {
-  const actor = await requireSession();
-  const runtime = await getRuntime();
-  if (!runtime) throw new SessionError("No store is configured.");
-  if (actor.tenantId !== runtime.tenantId) throw new AuthorizationDeniedError("Not found for this tenant.");
+  const actor = await requireMember();
+  const runtime = await getTenantRuntime(actor.tenantId);
   return { actor, runtime };
 }
 

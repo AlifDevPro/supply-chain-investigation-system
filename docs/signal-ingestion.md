@@ -116,22 +116,21 @@ Reason codes: `quality_inspection_failed`, `quantity_over_threshold`, `matches_o
 
 ## HTTP API: `POST /api/signals`
 
-Request: `Authorization: Bearer <INGEST_API_KEY>`, `Content-Type: application/json`, body up to 16 KB.
-The key maps to one tenant on the server; the client cannot choose a tenant. No tenant or role field in the
-body is read.
+Request: `Authorization: Bearer <organization ingest key>`, `Content-Type: application/json`, body up to 16 KB.
+A manager creates ingest keys under Settings > API keys; only a sha256 digest is stored. The key maps to its
+organization on the server; the client cannot choose a tenant. No tenant or role field in the body is read.
 
 | Status | `error.code` | Meaning |
 | --- | --- | --- |
 | 201 | n/a | New signal accepted and stored |
 | 200 | n/a | Exact duplicate; stored and linked, `duplicateOf` returned |
 | 400 | `invalid_json` | Body is not valid JSON (stored as a rejected signal) |
-| 401 | `unauthorized` | Missing or wrong key |
+| 401 | `unauthorized` | Missing, wrong or revoked key |
 | 413 | `payload_too_large` | Body exceeds 16 KB |
 | 415 | `unsupported_media_type` | Not `application/json` |
 | 422 | `validation_failed` | Schema violation. `issues` lists field paths and codes, never values (stored as a rejected signal) |
 | 429 | `rate_limited` | Per-key limit (30 requests / minute). `Retry-After` header set |
-| 503 | `ingestion_disabled` | `INGEST_API_KEY` not configured, or `DATA_SOURCE=fixtures` |
-| 503 | `store_unavailable` | Database unreachable or write failed. Nothing was stored |
+| 503 | `store_unavailable` | Database unreachable (including the key lookup) or write failed. Nothing was stored |
 
 Errors never contain stack traces, SQL, secrets or submitted values.
 
@@ -164,18 +163,16 @@ validation issue paths and codes, the payload size in bytes and its sha256. The 
 
 | Value | Behavior |
 | --- | --- |
-| `fixtures` (default) | Phase 1 recorded replay. Ingestion is disabled (`503 ingestion_disabled`). `?scenario=` works. |
-| `memory` | Explicit development mode. Seeded, labelled synthetic signals live in server memory and reset on restart. Refused when `NODE_ENV=production`. |
-| `database` | Supabase Postgres via `DATABASE_URL`. |
+| `database` (default) | Supabase Postgres via `DATABASE_URL`. Production mode. |
+| `memory` | Development only. Starts empty and resets on restart. Refused when `NODE_ENV=production`. |
 
-In `memory` and `database` modes `?scenario=` is ignored. If the store is unreachable the pages show an
-explicit error state; they never fall back to fixtures. Cases and Overview metrics are read from the same
-store (Phase 3); fixture cases such as INV-2041 are not shown in these modes.
+`DATA_SOURCE=fixtures` was removed and is rejected at startup with a clear message. Every page reads the
+signed-in user's organization; without a session the workspace redirects to sign-in. If the store is
+unreachable the pages show an explicit error state and never substitute sample data.
 
 ## Limits and known limitations
 
 - The rate limiter is in memory per server process. It is not a distributed limit.
-- There is no user authentication; one shared ingest key serves one demo tenant.
 - There is no live push of events to browsers. Pages show a persisted snapshot at load time.
 - Pre-pipeline rejections (401, 413, 415, 429, 503) are not persisted.
 - Durations are measured with a monotonic clock and can legitimately be 0 ms for in-process steps.

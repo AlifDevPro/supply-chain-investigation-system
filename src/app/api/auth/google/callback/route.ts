@@ -1,11 +1,13 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { exchangeGoogleCode, oauthOrigin, OAUTH_COOKIE, readOauthTransaction } from "@/lib/auth/google-oauth";
+import { recordAccessEvent } from "@/lib/auth/access-events";
+import { acceptInviteWithGoogle, MemberAdminError } from "@/lib/auth/members";
 import { accountFromGoogle, GoogleAccountError } from "@/lib/auth/register";
 import { writeSessionCookie } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
 import { logEvent } from "@/lib/log";
-import { getGovernance, getLoginLimiter } from "@/lib/runtime";
+import { getAccountStores, getLoginLimiter, getRuntime } from "@/lib/runtime";
 
 function fail(reason: string): never {
   logEvent("info", "auth.google.failed", { reason });
@@ -34,9 +36,27 @@ export async function GET(request: Request) {
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
     });
-    const store = await getGovernance();
-    if (!store) fail("store");
-    const user = await accountFromGoogle({ tenantId: store.tenantId, identity, governance: store.governance });
+    const { orgs, governance } = await getAccountStores();
+    let user;
+    if (pending.invite) {
+      try {
+        user = await acceptInviteWithGoogle({ orgs, token: pending.invite, identity });
+      } catch (error) {
+        if (error instanceof MemberAdminError) {
+          logEvent("info", "auth.google.invite_failed", { reason: error.code });
+          redirect(`/invite/${pending.invite}?error=${error.code}`);
+        }
+        throw error;
+      }
+      await recordAccessEvent((await getRuntime()).repo, user.tenantId, "member.joined", {
+        actor: user.displayName.slice(0, 120),
+        userId: user.id,
+        role: user.role,
+        method: "google",
+      });
+    } else {
+      user = await accountFromGoogle({ identity, orgs, governance });
+    }
     await writeSessionCookie({
       userId: user.id,
       tenantId: user.tenantId,

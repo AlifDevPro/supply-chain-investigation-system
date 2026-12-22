@@ -114,7 +114,7 @@ export async function syncProposedActions(params: {
       version,
       requiredRole: draft.requiredRole,
       updatedAt: now,
-      dataMode: "synthetic",
+      dataMode: "live",
     };
     await params.governance.upsertAction(row);
     rows.push(row);

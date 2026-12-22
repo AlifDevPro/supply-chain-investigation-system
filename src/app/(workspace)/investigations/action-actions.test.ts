@@ -10,9 +10,6 @@ import type { SessionUser } from "@/lib/auth/session";
 const ctx: { runtime: Runtime | null; session: SessionUser | null } = { runtime: null, session: null };
 
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
-vi.mock("@/lib/runtime", () => ({
-  getRuntime: async () => ctx.runtime,
-}));
 vi.mock("@/lib/auth/session", async () => {
   class SessionError extends Error {
     constructor(message = "Sign in required.") {
@@ -20,9 +17,14 @@ vi.mock("@/lib/auth/session", async () => {
       this.name = "SessionError";
     }
   }
+  return { SessionError };
+});
+vi.mock("@/lib/runtime", async () => {
+  const { SessionError } = await import("@/lib/auth/session");
   return {
-    SessionError,
-    requireSession: async () => {
+    getRuntime: async () => ctx.runtime,
+    getTenantRuntime: async (tenantId: string) => ({ ...ctx.runtime!, tenantId }),
+    requireMember: async () => {
       if (!ctx.session) throw new SessionError();
       return ctx.session;
     },

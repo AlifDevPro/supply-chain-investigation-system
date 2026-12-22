@@ -132,7 +132,7 @@ async function persist(tx: SignalTx, input: PersistInput): Promise<ProcessOutcom
       retryCount: 0,
       errorClass: extra.errorClass ?? null,
       metadata: extra.metadata ?? {},
-      dataMode: "synthetic",
+      dataMode: "live",
     });
   };
 
@@ -171,7 +171,7 @@ async function persist(tx: SignalTx, input: PersistInput): Promise<ProcessOutcom
       requiresReview: false,
       ruleVersion: null,
       caseId: null,
-      dataMode: "synthetic",
+      dataMode: "live",
       normalized: null,
       raw: null,
       contentHash: null,
@@ -238,7 +238,7 @@ async function persist(tx: SignalTx, input: PersistInput): Promise<ProcessOutcom
     duplicateOf: dedupe.duplicateOf,
     revisionOf: dedupe.revisionOf,
     caseId: null,
-    dataMode: "synthetic" as const,
+    dataMode: normalized.dataMode,
     normalized,
     raw: validation.input,
     contentHash: hash,

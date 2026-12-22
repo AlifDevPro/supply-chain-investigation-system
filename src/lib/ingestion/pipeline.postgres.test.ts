@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fixtureCaseReferenceIndex } from "@/fixtures/case-references";
+import { fixtureCaseReferenceIndex } from "@/test/fixtures/case-references";
 import { loadMigrationFiles, runMigrations } from "@/lib/db/migrate";
 import { PostgresSignalRepository } from "@/lib/store/postgres";
 import { createPgliteClient } from "@/test/pglite-client";

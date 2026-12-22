@@ -45,10 +45,15 @@ export class InMemoryIntegrationRepository implements IntegrationRepository {
 
   async listConnectorRuns(
     tenantId: string,
-    options: { limit: number; connectorId?: ConnectorId },
+    options: { limit: number; connectorId?: ConnectorId; connectionId?: string },
   ): Promise<ConnectorRunRow[]> {
     return this.db.connectorRuns
-      .filter((r) => r.tenantId === tenantId && (!options.connectorId || r.connectorId === options.connectorId))
+      .filter(
+        (r) =>
+          r.tenantId === tenantId &&
+          (!options.connectorId || r.connectorId === options.connectorId) &&
+          (!options.connectionId || r.connectionId === options.connectionId),
+      )
       .sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0))
       .slice(0, Math.max(1, Math.min(options.limit, 100)))
       .map(clone);

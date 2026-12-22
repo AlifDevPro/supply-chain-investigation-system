@@ -4,7 +4,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { MetricCard } from "@/components/common/metric-card";
 import { DataErrorView } from "@/components/states/data-error-view";
 import { EmptyState, ErrorState, LoadingState, PermissionDeniedState, StaleDataBanner } from "@/components/states/state-views";
-import { AccessDeniedError, DataUnavailableError, getOverviewData } from "@/lib/data";
+import { AccessDeniedError, DataUnavailableError } from "@/lib/data";
+import { fixtureOverview } from "@/test/fixture-views";
 import type { OverviewData } from "@/lib/data";
 import { axeViolations } from "@/test/axe";
 import { AttentionList } from "./attention-list";
@@ -22,7 +23,7 @@ beforeAll(() => {
 
 let data: OverviewData;
 beforeAll(async () => {
-  data = await getOverviewData();
+  data = fixtureOverview();
 });
 
 describe("Overview building blocks", () => {
@@ -54,10 +55,10 @@ describe("Overview building blocks", () => {
       />,
     );
     expect(container).toHaveTextContent("As of 24 Oct 2026 04:10 UTC");
-    expect(container).toHaveTextContent(/synthetic/i);
     expect(screen.queryByText(/Count of active cases in review states/)).toBeNull();
     await user.click(screen.getByRole("button", { name: /How "Awaiting review" is calculated/ }));
     expect(await screen.findByText(/Count of active cases in review states/)).toBeInTheDocument();
+    expect(screen.getByText(/Synthetic fixture/)).toBeInTheDocument();
   });
 
   it("shows stage distribution as counts with text, not only bar length", () => {

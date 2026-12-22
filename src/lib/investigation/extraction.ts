@@ -73,7 +73,7 @@ function eventFor(signal: StoredSignal, outcome: ExtractionOutcome, at: Date): E
     retryCount: outcome.attempts - 1,
     errorClass: completed ? null : ERROR_CLASS[outcome.status as Exclude<ExtractionStatus, "completed">],
     metadata,
-    dataMode: "synthetic",
+    dataMode: "live",
   };
 }
 

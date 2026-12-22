@@ -29,38 +29,33 @@ Prioritize operational clarity, evidence inspection, investigation workflows, an
 
 ## 3. Visual Direction
 
-Use a refined industrial/editorial visual language inspired by high-quality enterprise operations software.
+Follow the supplied home-page UI reference (`docs/adr/0006-reference-visual-identity.md`).
 
-The light theme should use:
+The light theme uses:
 
-- Warm off-white or very light neutral application backgrounds.
-- White or near-white content surfaces.
-- Dark charcoal text with strong readability.
-- Subtle neutral borders and restrained shadows.
-- A carefully selected muted olive, moss, or similar non-blue accent.
-- Restrained amber, red, and green status colors with accessible text labels.
-- Clear spacing, alignment, typography, and table hierarchy.
+- A near-white canvas (`--background`), white cards and soft grey "bento" tiles (`--muted`).
+- Charcoal / navy-black ink (`--primary`) for text and primary buttons.
+- Hairline borders and soft "float" shadows on page sections (`shadow-float`), rounded 12-16px.
+- One dark-teal surface for AI features (`--ink-panel`) and one pale-blue surface for security (`--calm-panel`).
+- A small violet sparkle (`--spark`) on AI affordances only, never as a fill or gradient.
+- Restrained amber, red and green status colors, always with an icon and a text label.
+- Clear spacing, alignment, typography and table hierarchy.
 
-The dark theme should use:
+The dark theme uses graphite surfaces, differentiated layers, light ink, and the dark equivalents of every
+token above, with the same contrast guarantees.
 
-- Deep charcoal or graphite surfaces rather than default blue-black backgrounds.
-- Carefully differentiated surface layers.
-- Readable neutral text and subtle borders.
-- The same restrained accent identity used by the light theme.
-- Accessible contrast for status indicators, charts, and evidence labels.
-
-These are design directions, not mandatory hex values. Define consistent design tokens before building numerous components.
+Use the semantic tokens in `src/app/globals.css`; do not hardcode hex values in components.
 
 ## 4. Explicitly Avoid Generic AI Styling
 
 Do not default to:
 
-- Dark navy backgrounds with electric-blue accents.
+- Dark navy page backgrounds with electric-blue accents (navy is used as ink on light surfaces, not as a background).
 - Blue-purple gradient hero sections.
 - Glowing borders or neon effects.
 - Glassmorphism applied indiscriminately.
 - Decorative AI stars, brains, robots, or circuit illustrations.
-- Excessive gradients and oversized rounded cards.
+- Excessive gradients, or rounded cards so large they hide operational detail.
 - Unnecessary animated background effects.
 - Generic dashboard templates that could belong to any AI startup.
 - Excessive empty space that makes operational information harder to inspect.
@@ -120,7 +115,7 @@ Potential elements include:
 
 Use concise metric labels, clear comparison periods where relevant, and restrained visual emphasis.
 
-Never display fabricated operational statistics as real data. Mark synthetic demo data clearly.
+Never display fabricated operational statistics. The runtime shows only the organization's own data; when there is none, show an empty state that says how to connect a source.
 
 Do not add a chart unless it answers a meaningful operational question.
 
@@ -257,4 +252,4 @@ Before building a substantial new page:
 
 Use the UI/UX Pro Max and UI styling skills when applicable. Use the UI/UX review skill after meaningful interface work.
 
-The final interface must be cohesive, usable, and consistent with the product's industrial/editorial visual identity—not a generic AI dashboard.
+The final interface must be cohesive, usable, and consistent with the reference visual identity—not a generic AI dashboard.

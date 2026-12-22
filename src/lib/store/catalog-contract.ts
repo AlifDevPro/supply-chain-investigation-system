@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 import { TENANT_A, TENANT_B } from "./contract";
 import type { BusinessRecordCatalog } from "./catalog-types";
 

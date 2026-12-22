@@ -2,13 +2,9 @@ import { describe, expect, it } from "vitest";
 import { computeReportMetrics, reportDataSourceLabel } from "./reports";
 
 describe("reportDataSourceLabel", () => {
-  it("distinguishes fixtures from persisted modes and always denies operational claims", () => {
-    expect(reportDataSourceLabel("fixtures")).toMatch(/fixture/i);
-    expect(reportDataSourceLabel("memory")).toMatch(/server memory/i);
-    expect(reportDataSourceLabel("database")).toMatch(/Postgres/i);
-    for (const mode of ["fixtures", "memory", "database"] as const) {
-      expect(reportDataSourceLabel(mode)).toMatch(/Not operational data/);
-    }
+  it("names the store the metrics were computed from", () => {
+    expect(reportDataSourceLabel("memory")).toMatch(/server memory.*resets on restart/i);
+    expect(reportDataSourceLabel("database")).toMatch(/organization.*Postgres/i);
   });
 });
 

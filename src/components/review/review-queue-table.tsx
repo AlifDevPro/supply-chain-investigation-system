@@ -117,7 +117,7 @@ export function ReviewQueueTable({
       </div>
       <DataTable data={shown} columns={COLUMNS} caption="Review queue" getRowId={(r) => `${r.kind}-${r.id}`} pageSize={10} />
       {selected?.kind === "held_signal" && selected.signalId ? (
-        <div className="rounded-md border bg-card p-3">
+        <div className="rounded-xl bg-muted/70 p-3.5">
           <p className="mb-2 text-dense font-medium">Held signal {selected.signalId}</p>
           <OperatorAction kind="open" id={selected.signalId} availability={operator} />
         </div>

@@ -184,7 +184,7 @@ export function SignalTraceSheet({
               ) : null}
             </dl>
             {canOpen ? (
-              <div className="rounded-md border bg-surface-sunken p-3">
+              <div className="rounded-xl bg-muted/70 p-3.5">
                 <p className="mb-2 text-dense text-muted-foreground">
                   This signal is held for review and is not part of any case. Opening an investigation runs evidence retrieval and the
                   impact rules for it.
@@ -196,7 +196,7 @@ export function SignalTraceSheet({
               <AiExtractionPanel signalId={signal.id} extraction={ai.bySignal[signal.id]} configured={ai.configured} />
             ) : null}
             {trace.eventCount === 0 ? (
-              <p className="rounded-md border border-dashed p-3 text-dense text-muted-foreground">No events are recorded for this correlation id.</p>
+              <p className="rounded-xl border border-dashed p-3 text-dense text-muted-foreground">No events are recorded for this correlation id.</p>
             ) : (
               <ol aria-label="Stages" className="relative ml-1.5 border-l border-border-strong pt-1">
                 {trace.steps.map((s) => (

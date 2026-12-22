@@ -10,11 +10,9 @@ import { FixedWindowRateLimiter } from "./rate-limit";
 import type { CaseReferenceSource } from "./triage";
 
 export interface IngestDeps {
-  /** Configured ingest key; `undefined` means ingestion is disabled. */
-  apiKey: string | undefined;
-  /** The tenant this key maps to. Decided by the server, never by the request. */
-  tenantId: string;
-  /** `null` when no store is configured (DATA_SOURCE=fixtures). */
+  /** Maps a presented bearer key to its organization, or null. The tenant never comes from the request body. */
+  authenticate: (presentedKey: string) => Promise<string | null>;
+  /** `null` when no store is configured. */
   getStore: () => Promise<{ repo: SignalRepository; caseIndex: CaseReferenceSource; investigation: InvestigationDeps } | null>;
   limiter: FixedWindowRateLimiter;
   authFailureLimiter: FixedWindowRateLimiter;
@@ -120,13 +118,17 @@ function successBody(
 
 /** HTTP boundary for POST /api/signals. Documented in docs/signal-ingestion.md. */
 export async function handleIngest(request: Request, deps: IngestDeps): Promise<Response> {
-  if (!deps.apiKey) {
-    logEvent("warn", "ingest.disabled");
-    return errorResponse(503, "ingestion_disabled");
-  }
-
   const presented = bearer(request);
-  if (presented === null || !keysMatch(presented, deps.apiKey)) {
+  let tenantId: string | null = null;
+  if (presented !== null) {
+    try {
+      tenantId = await deps.authenticate(presented);
+    } catch (error) {
+      logEvent("error", "ingest.store_unavailable", { errorClass: error instanceof Error ? error.constructor.name : "unknown" });
+      return errorResponse(503, "store_unavailable");
+    }
+  }
+  if (presented === null || tenantId === null) {
     const limited = deps.authFailureLimiter.check("unauthenticated");
     logEvent("warn", "ingest.unauthorized");
     if (!limited.allowed) {
@@ -165,7 +167,7 @@ export async function handleIngest(request: Request, deps: IngestDeps): Promise<
   let investigation: InvestigationOutcome | null;
   let extraction: ExtractionRunOutcome | null;
   try {
-    ({ outcome, investigation, extraction } = await ingestAndInvestigate(deps.tenantId, body, {
+    ({ outcome, investigation, extraction } = await ingestAndInvestigate(tenantId, body, {
       repo: store.repo,
       caseIndex: store.caseIndex,
       clock: deps.clock,

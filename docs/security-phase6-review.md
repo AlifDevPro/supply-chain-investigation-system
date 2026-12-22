@@ -2,6 +2,12 @@
 
 Review date: 2026-11-14. Scope: MCP host/HTTP/stdio and connector adapters only.
 
+> **Update (production organizations and connected sources).** This review describes Phase 6 as shipped.
+> Since then the shared `MCP_API_KEY` / `INGEST_API_KEY` and `DEMO_TENANT_ID` were replaced by per-organization
+> keys (sha256 digests stored, managed under Settings > API keys), and the generic HTTPS adapters by OAuth
+> connections to Gmail and Zoho Inventory with AES-256-GCM token storage. Findings 4 and 6 below are therefore
+> superseded; see `docs/integrations-oauth.md` for the current controls.
+
 ## Trust boundaries
 
 | Boundary | Control |

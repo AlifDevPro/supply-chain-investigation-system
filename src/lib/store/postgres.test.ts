@@ -11,12 +11,24 @@ import { PostgresIntegrationRepository } from "./postgres-integrations";
 import { INSPECTED_TABLES } from "./catalog-types";
 import { PostgresGovernanceRepository } from "./postgres-governance";
 import { PostgresBusinessRecordCatalog, PostgresStoreInspector } from "./postgres-catalog";
-import { PostgresBusinessRecordReader, seedBusinessDataset } from "./postgres-records";
+import { PostgresBusinessRecordReader, PostgresBusinessRecordWriter, seedBusinessDataset } from "./postgres-records";
+import { emptyDataset } from "./business-dataset";
 import { InMemoryBusinessRecordReader } from "./memory-records";
 import { describeInvestigationContract, makeCase } from "./investigation-contract";
 import { describeExtractionContract, makeOutcome } from "./extraction-contract";
 import { PostgresExtractionRepository } from "./postgres-extractions";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { syntheticBusinessDataset } from "@/test/seed-records";
+import { describeConnectionContract } from "./connection-contract";
+import { describeAssistantContract } from "./assistant-contract";
+import { PostgresAssistantRepository } from "./postgres-assistant";
+import { PostgresConnectionRepository } from "./postgres-connections";
+import { describeOrganizationContract } from "./organization-contract";
+import { PostgresOrganizationRepository } from "./postgres-organizations";
+
+const owner = (tenantId: string) => ({
+  tenantId, id: "USR-OWNER", email: `owner@${tenantId}.test`, displayName: "Owner", role: "manager" as const,
+  passwordHash: null, googleSub: `sub-${tenantId}`, disabledAt: null, createdAt: "2026-10-24T08:00:00.000Z", dataMode: "live" as const,
+});
 
 const files = loadMigrationFiles("supabase/migrations");
 
@@ -115,11 +127,37 @@ describe("business records (PGlite)", () => {
     await client.close();
   });
 
-  it("rejects non-synthetic business rows", async () => {
+  it("rejects data modes other than live and synthetic", async () => {
     const client = await seededClient();
     await expect(
       client.query("insert into suppliers (tenant_id, id, name, data_mode) values ($1, 'SUP-X', 'Real Co', 'real')", [TENANT_A]),
     ).rejects.toThrow();
+    await client.close();
+  });
+
+  it("writes connector records as live data with the source system, scoped to the tenant", async () => {
+    const client = await migratedClient();
+    await client.query("insert into tenants (id, name) values ($1, 'A'), ('tenant-b', 'B')", [TENANT_A]);
+    const writer = new PostgresBusinessRecordWriter(client);
+    const dataset = {
+      ...emptyDataset(),
+      suppliers: [{ id: "ZV-1", name: "Vendor" }],
+      materials: [{ id: "FAB-1", description: "Twill", variant: "FAB-1", baseUnit: "m" as const }],
+      locations: [{ id: "ZW-1", name: "DC", kind: "warehouse" as const }],
+      purchaseOrders: [{ id: "PO-00021", supplierId: "ZV-1", status: "open" as const }],
+      poLines: [{ purchaseOrderId: "PO-00021", lineNo: 1, materialId: "FAB-1", quantity: 10, unit: "m" as const, promisedDate: "2026-11-02", destinationLocationId: "ZW-1" }],
+    };
+    expect((await writer.upsertFromSource(TENANT_A, dataset, "zoho_inventory")).inserted).toBeGreaterThan(0);
+    const rows = (await client.query(
+      "select data_mode, source_system from purchase_orders where tenant_id = $1 and id = 'PO-00021'",
+      [TENANT_A],
+    )) as Array<{ data_mode: string; source_system: string }>;
+    expect(rows).toEqual([{ data_mode: "live", source_system: "zoho_inventory" }]);
+    const changed = { ...dataset, poLines: [{ ...dataset.poLines[0]!, promisedDate: "2026-11-06" }] };
+    expect((await writer.upsertFromSource(TENANT_A, changed, "zoho_inventory")).updated).toBe(1);
+    const reader = new PostgresBusinessRecordReader(client);
+    expect((await reader.purchaseOrder(TENANT_A, "PO-00021"))?.lines[0]?.promisedDate).toBe("2026-11-06");
+    expect(await reader.purchaseOrder("tenant-b", "PO-00021")).toBeNull();
     await client.close();
   });
 });
@@ -183,9 +221,9 @@ describe("migrations and database guarantees (PGlite)", () => {
     );
     expect(tables.map((t) => t.relname)).toEqual(
       [
-        "action_approvals", "action_executions", "ai_extractions", "case_signals", "cases", "claims", "conflicts",
-        "connector_runs", "evidence_items", "impact_calculations", "inventory_balances", "inventory_reservations",
-        "investigation_runs", "locations", "materials", "outcome_observations", "production_orders", "production_requirements",
+        "action_approvals", "action_executions", "ai_extractions", "ai_queries", "api_keys", "case_signals", "cases", "claims", "conflicts",
+        "connector_runs", "evidence_items", "impact_calculations", "integration_connections", "inventory_balances", "inventory_reservations",
+        "investigation_runs", "invitations", "locations", "materials", "organization_ai_settings", "organization_oauth_clients", "outcome_observations", "production_orders", "production_requirements",
         "proposed_actions", "purchase_order_lines", "purchase_orders", "review_decisions", "shipments", "signal_events",
         "signals", "suppliers", "tenants", "tool_calls", "unknowns", "users",
       ],
@@ -268,6 +306,39 @@ describeIntegrationContract("postgres (PGlite)", async () => {
     ensureTenant: (id) => signals.ensureTenant(id, id),
     close: () => client.close(),
   };
+});
+
+describeAssistantContract("postgres (PGlite)", async () => {
+  const client = await migratedClient();
+  const signals = new PostgresSignalRepository(client);
+  const governance = new PostgresGovernanceRepository(client);
+  return {
+    assistant: new PostgresAssistantRepository(client),
+    ensureTenantWithUser: async (id) => {
+      await signals.ensureTenant(id, id);
+      await governance.upsertUser(owner(id));
+    },
+    close: () => client.close(),
+  };
+});
+
+describeConnectionContract("postgres (PGlite)", async () => {
+  const client = await migratedClient();
+  const signals = new PostgresSignalRepository(client);
+  const governance = new PostgresGovernanceRepository(client);
+  return {
+    connections: new PostgresConnectionRepository(client),
+    ensureTenantWithUser: async (id) => {
+      await signals.ensureTenant(id, id);
+      await governance.upsertUser(owner(id));
+    },
+    close: () => client.close(),
+  };
+});
+
+describeOrganizationContract("postgres (PGlite)", async () => {
+  const client = await migratedClient();
+  return { orgs: new PostgresOrganizationRepository(client), close: () => client.close() };
 });
 
 describe("store inspection (PGlite)", () => {

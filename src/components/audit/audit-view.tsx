@@ -1,11 +1,12 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
+import { Database, KeyRound, Lock, ShieldCheck, ShieldOff } from "lucide-react";
+import { InfoHint } from "@/components/common/info-hint";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { DataTable } from "@/components/common/data-table";
 import { Phase5ExportButton } from "@/components/common/phase-disabled";
-import { Panel } from "@/components/common/panel";
 import { EventStatus } from "@/components/status/event-status";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { filterAudit, type AuditRow } from "@/lib/derive";
@@ -50,6 +51,80 @@ const COLUMNS: ColumnDef<AuditRow, unknown>[] = [
   },
 ];
 
+function PostureChip({ Icon, label, hint, warn = false }: { Icon: typeof Lock; label: string; hint: React.ReactNode; warn?: boolean }) {
+  return (
+    <li
+      className={
+        warn
+          ? "inline-flex items-center gap-1.5 rounded-full bg-status-stale/10 py-1 pr-1.5 pl-3 text-dense font-medium text-status-stale"
+          : "inline-flex items-center gap-1.5 rounded-full bg-card/80 py-1 pr-1.5 pl-3 text-dense font-medium shadow-xs"
+      }
+    >
+      <Icon aria-hidden="true" className="size-3.5" />
+      {label}
+      <InfoHint label={label} contentClassName="max-h-80 max-w-sm overflow-y-auto">
+        {hint}
+      </InfoHint>
+    </li>
+  );
+}
+
+/** Security facts as chips. Table-level detail is one click away; nothing here is a penetration-test result. */
+function SecurityPosture({ inspection, storeMode }: { inspection: InspectionView | null; storeMode: string }) {
+  const tables = inspection?.tables ?? [];
+  const rlsOn = tables.filter((t) => t.rowLevelSecurity).length;
+  const guarded = tables.filter((t) => t.mutationGuard !== "none").length;
+  return (
+    <section
+      aria-labelledby="security-posture-title"
+      className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-calm-panel-border bg-calm-panel px-5 py-4 text-calm-panel-foreground"
+    >
+      <h2 id="security-posture-title" className="flex items-center gap-2 font-serif text-lg font-semibold">
+        <ShieldCheck className="size-5 text-primary" aria-hidden="true" />
+        Security posture
+        <InfoHint label="Security posture">Facts read from the database when one is configured. This is not a penetration-test result.</InfoHint>
+      </h2>
+      <ul className="flex flex-1 flex-wrap gap-2" aria-label="Security facts">
+        <PostureChip Icon={Database} label={`Store: ${storeMode}`} hint="Where this process reads and writes records." />
+        <PostureChip
+          Icon={KeyRound}
+          label="Org-scoped sessions"
+          hint="Signed session cookie scoped to one organization; the member and role are re-read from the database on every request. Ingest and MCP use organization API keys."
+        />
+        {inspection ? (
+          <>
+            <PostureChip
+              Icon={rlsOn === tables.length ? Lock : ShieldOff}
+              warn={rlsOn !== tables.length}
+              label={`RLS ${rlsOn}/${tables.length} tables`}
+              hint={
+                <ul className="space-y-1" aria-label="Table security">
+                  {tables.map((t) => (
+                    <li key={t.table} className="flex justify-between gap-3">
+                      <span className="font-mono text-xs">{t.table}</span>
+                      <span className="text-xs text-muted-foreground">
+                        RLS {t.rowLevelSecurity ? "on" : "off"} · {t.mutationGuard.replaceAll("_", " ")}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              }
+            />
+            <PostureChip Icon={Lock} label={`${guarded} guarded tables`} hint="Tables with append-only or immutability triggers that reject updates and deletes." />
+          </>
+        ) : (
+          <PostureChip
+            Icon={ShieldOff}
+            warn
+            label="Catalog not read"
+            hint="RLS and append-only triggers are only read from Postgres. This process is not using a database catalog."
+          />
+        )}
+      </ul>
+    </section>
+  );
+}
+
 export function AuditView({
   rows,
   inspection,
@@ -77,33 +152,7 @@ export function AuditView({
 
   return (
     <div className="space-y-5">
-      <Panel
-        title="Security posture"
-        description="Facts read from the database when one is configured. This is not a penetration-test result."
-      >
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-dense">
-          <dt className="text-muted-foreground">Store</dt>
-          <dd className="font-mono text-xs">{storeMode}</dd>
-          <dt className="text-muted-foreground">Authentication</dt>
-          <dd>Signed session cookie. Roles are enforced on the server. The ingest API uses a separate key.</dd>
-        </dl>
-        {inspection ? (
-          <ul className="mt-3 space-y-1 text-dense" aria-label="Table security">
-            {inspection.tables.map((t) => (
-              <li key={t.table} className="flex flex-wrap justify-between gap-2">
-                <span className="font-mono text-xs">{t.table}</span>
-                <span className="text-xs text-muted-foreground">
-                  RLS {t.rowLevelSecurity ? "on" : "off"} · {t.mutationGuard.replaceAll("_", " ")}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-3 text-dense text-muted-foreground">
-            RLS and append-only triggers are only read from Postgres. This process is not using a database catalog.
-          </p>
-        )}
-      </Panel>
+      <SecurityPosture inspection={inspection} storeMode={storeMode} />
 
       <div className="flex flex-wrap items-end gap-3">
         <label className="min-w-0 flex-1 basis-40 space-y-1 text-xs text-muted-foreground sm:flex-none">

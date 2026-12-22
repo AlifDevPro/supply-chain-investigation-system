@@ -1,14 +1,15 @@
-import { isLoopbackUrl } from "@/lib/ai/ollama";
 import type { HttpStatusClass } from "@/lib/store/integration-types";
 
-export const MAX_ADAPTER_BODY_BYTES = 16 * 1024;
-export const ADAPTER_TIMEOUT_MS = 8_000;
+export const DEFAULT_MAX_BODY_BYTES = 512 * 1024;
+export const DEFAULT_TIMEOUT_MS = 10_000;
 
 export type { HttpStatusClass };
 
+export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
 export class AdapterFetchError extends Error {
   constructor(
-    readonly httpStatusClass: HttpStatusClass,
+    readonly httpStatusClass: HttpStatusClass | null,
     readonly errorClass: "source_unavailable" | "timeout" | "validation_error" | "authorization_denied",
     message: string,
     readonly httpStatus: number | null = null,
@@ -24,61 +25,67 @@ function classifyStatus(status: number): HttpStatusClass {
   return "5xx";
 }
 
-/** HTTPS (or loopback HTTP) GET with bearer key, redirect refuse, body cap, timeout. Never logs the key. */
-export async function fetchAdapterJson(params: {
-  baseUrl: string;
-  path: string;
-  apiKey: string;
+/**
+ * HTTPS request to a provider API. Refuses redirects and non-https URLs, caps the response size, applies a
+ * timeout and maps failures to error classes. Never includes the URL query, headers or body in errors or logs.
+ */
+export async function fetchProviderJson(params: {
+  url: string;
+  method?: "GET" | "POST";
+  headers?: Record<string, string>;
+  body?: string;
   timeoutMs?: number;
-}): Promise<{ body: unknown; status: number; statusClass: HttpStatusClass }> {
+  maxBytes?: number;
+  fetchImpl?: FetchLike;
+}): Promise<{ body: unknown; status: number }> {
   let url: URL;
   try {
-    url = new URL(params.path, params.baseUrl.endsWith("/") ? params.baseUrl : `${params.baseUrl}/`);
+    url = new URL(params.url);
   } catch {
-    throw new AdapterFetchError("network", "validation_error", "Invalid connector URL.");
+    throw new AdapterFetchError("network", "validation_error", "Invalid provider URL.");
   }
-  const https = url.protocol === "https:";
-  const httpLoopback = url.protocol === "http:" && isLoopbackUrl(url.toString());
-  if (!https && !httpLoopback) {
-    throw new AdapterFetchError("network", "validation_error", "Connector URL must be https or loopback http.");
-  }
+  if (url.protocol !== "https:") throw new AdapterFetchError("network", "validation_error", "Provider URL must be https.");
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? ADAPTER_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), params.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+  const doFetch = params.fetchImpl ?? fetch;
   try {
-    const response = await fetch(url, {
-      method: "GET",
+    const response = await doFetch(url, {
+      method: params.method ?? "GET",
       redirect: "error",
       signal: controller.signal,
-      headers: {
-        accept: "application/json",
-        authorization: `Bearer ${params.apiKey}`,
-      },
+      headers: { accept: "application/json", ...params.headers },
+      body: params.body,
     });
     const statusClass = classifyStatus(response.status);
+    const text = await readCapped(response, params.maxBytes ?? DEFAULT_MAX_BODY_BYTES);
+    if (text === null) throw new AdapterFetchError(statusClass, "validation_error", "Provider response exceeded the size limit.", response.status);
+    let body: unknown = null;
+    if (text !== "") {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        throw new AdapterFetchError(statusClass, "validation_error", "Provider response was not JSON.", response.status);
+      }
+    }
     if (response.status === 401 || response.status === 403) {
-      throw new AdapterFetchError(statusClass, "authorization_denied", "Connector rejected the API key.", response.status);
+      throw new AdapterFetchError(statusClass, "authorization_denied", "Provider rejected the credentials.", response.status);
     }
+    if (response.status === 429) throw new AdapterFetchError(statusClass, "source_unavailable", "Provider rate limit reached.", response.status);
     if (!response.ok) {
-      throw new AdapterFetchError(statusClass, "source_unavailable", `Connector returned HTTP ${response.status}.`, response.status);
+      const invalidGrant = response.status === 400 && (body as { error?: unknown } | null)?.error === "invalid_grant";
+      throw new AdapterFetchError(
+        statusClass,
+        invalidGrant ? "authorization_denied" : "source_unavailable",
+        invalidGrant ? "Provider rejected the authorization grant." : `Provider returned HTTP ${response.status}.`,
+        response.status,
+      );
     }
-    const text = await readCapped(response, MAX_ADAPTER_BODY_BYTES);
-    if (text === null) {
-      throw new AdapterFetchError("2xx", "validation_error", "Connector response exceeded the size limit.", response.status);
-    }
-    let body: unknown;
-    try {
-      body = text === "" ? null : JSON.parse(text);
-    } catch {
-      throw new AdapterFetchError("2xx", "validation_error", "Connector response was not JSON.", response.status);
-    }
-    return { body, status: response.status, statusClass: "2xx" };
+    return { body, status: response.status };
   } catch (error) {
     if (error instanceof AdapterFetchError) throw error;
-    if (error instanceof Error && error.name === "AbortError") {
-      throw new AdapterFetchError("network", "timeout", "Connector request timed out.");
-    }
-    throw new AdapterFetchError("network", "source_unavailable", "Connector was unreachable.");
+    if (error instanceof Error && error.name === "AbortError") throw new AdapterFetchError("network", "timeout", "Provider request timed out.");
+    throw new AdapterFetchError("network", "source_unavailable", "Provider was unreachable.");
   } finally {
     clearTimeout(timer);
   }
@@ -108,4 +115,8 @@ async function readCapped(response: Response, limit: number): Promise<string | n
     offset += chunk.byteLength;
   }
   return new TextDecoder().decode(merged);
+}
+
+export function formBody(values: Record<string, string>): string {
+  return new URLSearchParams(values).toString();
 }

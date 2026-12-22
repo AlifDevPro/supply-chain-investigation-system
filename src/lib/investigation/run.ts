@@ -101,7 +101,7 @@ function eventFactory(tenantId: string, caseId: string | null, signalId: string 
       retryCount: 0,
       errorClass: extra.errorClass ?? null,
       metadata: { actor, ...(extra.metadata ?? {}) },
-      dataMode: "synthetic",
+      dataMode: "live",
     });
   };
   return { drafts, push, tenantId };
@@ -282,7 +282,7 @@ async function persistAttempt(
     latestRunId: run.id,
     openedAt: plan.existing?.openedAt ?? startedAt.toISOString(),
     updatedAt: finishedAt.toISOString(),
-    dataMode: "synthetic",
+    dataMode: "live",
   };
 
   // ---- Persist (one transaction) ----

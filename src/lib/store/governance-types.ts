@@ -1,3 +1,4 @@
+import type { DataMode } from "@/lib/domain/common";
 import type { ProposedAction } from "@/lib/domain";
 import type { Role } from "@/lib/auth/roles";
 
@@ -15,7 +16,7 @@ export interface StoredUser {
   googleSub: string | null;
   disabledAt: string | null;
   createdAt: string;
-  dataMode: "synthetic";
+  dataMode: DataMode;
 }
 
 export interface ReviewDecision {
@@ -27,7 +28,7 @@ export interface ReviewDecision {
   rationale: string;
   actorUserId: string;
   at: string;
-  dataMode: "synthetic";
+  dataMode: DataMode;
 }
 
 export interface StoredProposedAction {
@@ -43,7 +44,7 @@ export interface StoredProposedAction {
   version: number;
   requiredRole: Role;
   updatedAt: string;
-  dataMode: "synthetic";
+  dataMode: DataMode;
 }
 
 export interface ActionApproval {
@@ -54,7 +55,7 @@ export interface ActionApproval {
   parameterDigest: string;
   actorUserId: string;
   at: string;
-  dataMode: "synthetic";
+  dataMode: DataMode;
 }
 
 export interface ActionExecution {
@@ -69,7 +70,7 @@ export interface ActionExecution {
   idempotencyKey: string;
   actorUserId: string;
   at: string;
-  dataMode: "synthetic";
+  dataMode: DataMode;
 }
 
 export interface OutcomeObservation {
@@ -81,7 +82,7 @@ export interface OutcomeObservation {
   matched: boolean;
   actorUserId: string;
   at: string;
-  dataMode: "synthetic";
+  dataMode: DataMode;
 }
 
 export interface GovernanceRepository {

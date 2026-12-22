@@ -1,4 +1,4 @@
-import type { SqlClient, SqlRow } from "@/lib/db/sql";
+import { modeOf, type SqlClient, type SqlRow } from "@/lib/db/sql";
 import type { ErrorClass } from "@/lib/domain/events";
 import { ForeignKeyViolationError, UniqueViolationError } from "./types";
 import type {
@@ -50,7 +50,7 @@ function rowToTool(row: SqlRow): ToolCallRow {
     errorClass: row.error_class == null ? null : (String(row.error_class) as ErrorClass),
     metadata: meta(row),
     at: iso(row.at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -59,6 +59,7 @@ function rowToRun(row: SqlRow): ConnectorRunRow {
     tenantId: String(row.tenant_id),
     id: String(row.id),
     connectorId: String(row.connector_id) as ConnectorId,
+    connectionId: row.connection_id == null ? null : String(row.connection_id),
     status: String(row.status) as ConnectorRunStatus,
     httpStatusClass: row.http_status_class == null ? null : (String(row.http_status_class) as HttpStatusClass),
     signalsIngested: Number(row.signals_ingested),
@@ -67,7 +68,7 @@ function rowToRun(row: SqlRow): ConnectorRunRow {
     actorUserId: row.actor_user_id == null ? null : String(row.actor_user_id),
     metadata: meta(row),
     at: iso(row.at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -80,7 +81,7 @@ export class PostgresIntegrationRepository implements IntegrationRepository {
         this.client.query(
           `insert into tool_calls (
              tenant_id, id, tool_name, status, duration_ms, actor_kind, actor_id, error_class, metadata, at, data_mode
-           ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::jsonb,$10,'synthetic')`,
+           ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9::text::jsonb,$10,'live')`,
           [
             row.tenantId, row.id, row.toolName, row.status, row.durationMs, row.actorKind, row.actorId,
             row.errorClass, json(row.metadata), row.at,
@@ -106,11 +107,11 @@ export class PostgresIntegrationRepository implements IntegrationRepository {
         this.client.query(
           `insert into connector_runs (
              tenant_id, id, connector_id, status, http_status_class, signals_ingested, error_class,
-             duration_ms, actor_user_id, metadata, at, data_mode
-           ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::text::jsonb,$11,'synthetic')`,
+             duration_ms, actor_user_id, metadata, at, data_mode, connection_id
+           ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::text::jsonb,$11,'live',$12)`,
           [
             row.tenantId, row.id, row.connectorId, row.status, row.httpStatusClass, row.signalsIngested,
-            row.errorClass, row.durationMs, row.actorUserId, json(row.metadata), row.at,
+            row.errorClass, row.durationMs, row.actorUserId, json(row.metadata), row.at, row.connectionId,
           ],
         ),
       "connector_runs",
@@ -119,23 +120,18 @@ export class PostgresIntegrationRepository implements IntegrationRepository {
 
   async listConnectorRuns(
     tenantId: string,
-    options: { limit: number; connectorId?: ConnectorId },
+    options: { limit: number; connectorId?: ConnectorId; connectionId?: string },
   ): Promise<ConnectorRunRow[]> {
     const limit = Math.max(1, Math.min(options.limit, 100));
-    if (options.connectorId) {
-      const rows = await this.client.query(
-        `select tenant_id, id, connector_id, status, http_status_class, signals_ingested, error_class,
-                duration_ms, actor_user_id, metadata, at
-           from connector_runs where tenant_id = $1 and connector_id = $2 order by at desc limit $3`,
-        [tenantId, options.connectorId, limit],
-      );
-      return rows.map(rowToRun);
-    }
     const rows = await this.client.query(
-      `select tenant_id, id, connector_id, status, http_status_class, signals_ingested, error_class,
-              duration_ms, actor_user_id, metadata, at
-         from connector_runs where tenant_id = $1 order by at desc limit $2`,
-      [tenantId, limit],
+      `select tenant_id, id, connector_id, connection_id, status, http_status_class, signals_ingested, error_class,
+              duration_ms, actor_user_id, metadata, at, data_mode
+         from connector_runs
+        where tenant_id = $1
+          and ($2::text is null or connector_id = $2)
+          and ($3::text is null or connection_id = $3)
+        order by at desc limit $4`,
+      [tenantId, options.connectorId ?? null, options.connectionId ?? null, limit],
     );
     return rows.map(rowToRun);
   }

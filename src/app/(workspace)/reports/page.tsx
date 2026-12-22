@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { ExploreFrame } from "@/components/common/explore-frame";
 import { ReportsView } from "@/components/reports/reports-view";
-import { parseScenario } from "@/lib/data";
 import { getReportsData } from "@/lib/data/pages";
 import { settle } from "@/lib/data/settle";
 
@@ -11,7 +10,7 @@ const DESCRIPTION = "Counts and rates from stored records. Every figure has a fo
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const search = await searchParams;
-  const result = await settle(getReportsData(parseScenario(search.scenario), search));
+  const result = await settle(getReportsData(search));
   if (!result.ok) {
     return <ExploreFrame title="Reports & Analytics" description={DESCRIPTION} error={result.error} what="reports" />;
   }

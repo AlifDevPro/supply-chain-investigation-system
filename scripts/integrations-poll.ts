@@ -1,52 +1,46 @@
 /**
- * Polls configured HTTPS connectors once. Run: npm run integrations:poll
- * Optional: npm run integrations:poll -- mailbox
+ * Syncs active Gmail and Zoho Inventory connections once, across organizations, oldest sync first.
+ * Run on a schedule (for example every 15 minutes): npm run integrations:poll
+ * Optional limit: npm run integrations:poll -- 20
  */
-import { pollAllConnectors, pollConnector } from "@/lib/integrations/adapters";
+import { syncConnection } from "@/lib/integrations/connections";
 import { EnvError, parseEnv } from "@/lib/env";
-import { getRuntime, investigationDeps } from "@/lib/runtime";
-import type { ConnectorId } from "@/lib/store/integration-types";
+import { connectionSyncDeps, forTenant, getRuntime } from "@/lib/runtime";
 
-const IDS = new Set<ConnectorId>(["mailbox", "erp_po", "carrier"]);
+const DEFAULT_LIMIT = 25;
 
 async function main() {
-  let env;
   try {
-    env = parseEnv(process.env);
+    parseEnv(process.env);
   } catch (error) {
     console.error(error instanceof EnvError ? error.message : "Invalid environment.");
     process.exit(1);
   }
-  const runtime = await getRuntime();
-  if (!runtime) {
-    console.error("DATA_SOURCE=fixtures has no live store. Use memory or database.");
+  const base = await getRuntime();
+  if (!base.vault) {
+    console.error("INTEGRATIONS_ENCRYPTION_KEY is not set; connected sources cannot be read.");
     process.exit(1);
   }
-  const deps = {
-    env,
-    tenantId: runtime.tenantId,
-    signals: runtime.repo,
-    integrations: runtime.integrations,
-    pipeline: {
-      repo: runtime.repo,
-      caseIndex: runtime.caseIndex,
-      investigation: investigationDeps(runtime),
-    },
-  };
-  const arg = process.argv[2];
-  const results = arg && IDS.has(arg as ConnectorId)
-    ? [await pollConnector(arg as ConnectorId, deps, null)]
-    : await pollAllConnectors(deps, null);
-  for (const { run, configured } of results) {
+  const arg = Number(process.argv[2]);
+  const limit = Number.isInteger(arg) && arg > 0 && arg <= 200 ? arg : DEFAULT_LIMIT;
+  const connections = await base.connections.listActiveForSync(limit);
+  if (connections.length === 0) {
+    console.log("No active connections.");
+    return;
+  }
+  let failed = 0;
+  for (const connection of connections) {
+    const deps = connectionSyncDeps(forTenant(base, connection.tenantId))!;
+    const { run } = await syncConnection(deps, connection, null);
+    if (run.status === "failed") failed += 1;
     console.log(
-      `${run.connectorId}: ${run.status}` +
-        `${configured ? "" : " (not configured)"}` +
+      `${connection.provider} ${connection.id} (tenant ${connection.tenantId}): ${run.status}` +
         `; signals=${run.signalsIngested}` +
-        `${run.httpStatusClass ? `; http=${run.httpStatusClass}` : ""}` +
         `${run.errorClass ? `; error=${run.errorClass}` : ""}` +
-        `; id=${run.id}`,
+        `; run=${run.id}`,
     );
   }
+  if (failed > 0) process.exitCode = 2;
 }
 
 main().catch((error) => {

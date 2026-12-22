@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requireSession, SessionError } from "@/lib/auth/session";
+import { SessionError } from "@/lib/auth/session";
 import { getOperatorAvailability } from "@/lib/data";
 import { investigateSignal, InvestigationNotFoundError, reinvestigateCase, type InvestigationOutcome } from "@/lib/investigation/run";
 import { logEvent } from "@/lib/log";
-import { getOperatorLimiter, getRuntime, investigationDeps } from "@/lib/runtime";
+import { getOperatorLimiter, getTenantRuntime, investigationDeps, requireMember } from "@/lib/runtime";
 import type { OperatorState } from "./operator-state";
 
 const SIGNAL_ID = /^SIG-\d{1,12}$/;
@@ -25,22 +25,20 @@ const MESSAGES: Record<InvestigationOutcome["status"], string> = {
  */
 async function run(kind: "open" | "rerun", id: unknown, pattern: RegExp, fn: (tenantId: string, id: string, actor: string) => Promise<InvestigationOutcome>): Promise<OperatorState> {
   try {
-    const actor = await requireSession();
+    const actor = await requireMember();
     const availability = getOperatorAvailability();
     if (!availability.enabled) return { status: "error", message: availability.reason ?? "Operator actions are unavailable." };
     if (typeof id !== "string" || !pattern.test(id)) return { status: "error", message: "Invalid identifier." };
     if (!getOperatorLimiter().check(`operator-${kind}`).allowed) {
       return { status: "error", message: "Too many operator actions. Wait a minute and try again." };
     }
-    const runtime = await getRuntime();
-    if (!runtime) return { status: "error", message: "No store is configured." };
-    if (actor.tenantId !== runtime.tenantId) return { status: "error", message: "Not found for this tenant." };
+    const runtime = await getTenantRuntime(actor.tenantId);
     const outcome = await fn(runtime.tenantId, id, actor.displayName);
     logEvent("info", `operator.${kind}`, { id, actor: actor.displayName, userId: actor.userId, outcome: outcome.status, caseId: outcome.caseId });
     revalidatePath("/investigations");
     revalidatePath("/live-activity");
     revalidatePath("/review");
-    revalidatePath("/");
+    revalidatePath("/overview");
     if (outcome.caseId) revalidatePath(`/investigations/${outcome.caseId}`);
     return { status: "done", outcome: outcome.status, caseId: outcome.caseId, message: MESSAGES[outcome.status] };
   } catch (error) {
@@ -53,14 +51,14 @@ async function run(kind: "open" | "rerun", id: unknown, pattern: RegExp, fn: (te
 
 export async function openInvestigation(_previous: OperatorState, formData: FormData): Promise<OperatorState> {
   return run("open", formData.get("signalId"), SIGNAL_ID, async (tenantId, id, actor) => {
-    const runtime = (await getRuntime())!;
+    const runtime = await getTenantRuntime(tenantId);
     return investigateSignal(tenantId, id, investigationDeps(runtime), { operator: true, actor });
   });
 }
 
 export async function rerunInvestigation(_previous: OperatorState, formData: FormData): Promise<OperatorState> {
   return run("rerun", formData.get("caseId"), CASE_ID, async (tenantId, id, actor) => {
-    const runtime = (await getRuntime())!;
+    const runtime = await getTenantRuntime(tenantId);
     return reinvestigateCase(tenantId, id, investigationDeps(runtime), { trigger: "operator_rerun", actor });
   });
 }

@@ -1,6 +1,21 @@
 import { Clock, Inbox, Lock, TriangleAlert, type LucideIcon } from "lucide-react";
+import { StatusDot } from "@/components/status/chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+
+/** Line-art rings around the state icon, echoing the connector rings used across the product. */
+function StateArt({ Icon, danger }: { Icon: LucideIcon; danger: boolean }) {
+  const ring = danger ? "border-status-conflicted/20" : "border-primary/20";
+  return (
+    <span aria-hidden="true" className="relative flex size-16 shrink-0 items-center justify-center">
+      <span className={cn("absolute inset-0 rounded-full border", ring)} />
+      <span className={cn("absolute inset-2.5 rounded-full border", ring)} />
+      <span className="absolute top-1 right-2 size-1 rounded-full bg-primary/40" />
+      <span className="absolute bottom-2 left-1 size-1 rounded-full bg-primary/30" />
+      <StatusDot tone={danger ? "bad" : "moss"} Icon={Icon} size="lg" className="relative shadow-float" />
+    </span>
+  );
+}
 
 function StateFrame({
   Icon,
@@ -23,20 +38,11 @@ function StateFrame({
     <div
       role={role}
       className={cn(
-        "flex flex-col items-start gap-3 rounded-md border border-dashed bg-card p-6 sm:flex-row sm:items-center",
-        tone === "danger" ? "border-status-conflicted/50" : "border-border-strong",
+        "relative flex flex-col items-start gap-4 overflow-hidden rounded-2xl bg-linear-to-br from-card to-background px-5 py-5 shadow-float sm:flex-row sm:items-center",
         className,
       )}
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "flex size-9 shrink-0 items-center justify-center rounded-md",
-          tone === "danger" ? "bg-status-conflicted-bg text-status-conflicted" : "bg-surface-sunken text-muted-foreground",
-        )}
-      >
-        <Icon className="size-5" />
-      </span>
+      <StateArt Icon={Icon} danger={tone === "danger"} />
       <div className="min-w-0 flex-1 space-y-1">
         <h2 className="text-sm font-semibold text-foreground">{title}</h2>
         {children ? <div className="text-dense text-muted-foreground">{children}</div> : null}
@@ -104,15 +110,14 @@ export function StaleDataBanner({ children, className }: { children?: React.Reac
   return (
     <div
       role="status"
-      className={cn(
-        "flex items-start gap-2 rounded-md border border-status-stale/50 bg-status-stale-bg px-3 py-2 text-dense text-status-stale",
-        className,
-      )}
+      className={cn("flex items-center gap-3 rounded-2xl bg-card px-3 py-2.5 text-dense text-foreground shadow-float", className)}
     >
-      <Clock aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <StatusDot tone="wait" Icon={Clock} size="md" />
       <p>
-        <strong className="font-semibold">Stale data.</strong>{" "}
-        {children ?? "This view may not reflect current conditions. Treat values as of their capture time."}
+        <strong className="font-semibold text-status-stale">Stale data.</strong>{" "}
+        <span className="text-muted-foreground">
+          {children ?? "This view may not reflect current conditions. Treat values as of their capture time."}
+        </span>
       </p>
     </div>
   );

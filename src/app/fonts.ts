@@ -5,7 +5,6 @@ import localFont from "next/font/local";
  * @fontsource packages in node_modules.
  *  - IBM Plex Sans: UI text
  *  - IBM Plex Mono: IDs, quantities, timestamps, event types
- *  - Source Serif 4: page and case titles only (one weight, 600)
  */
 export const plexSans = localFont({
   src: "../../node_modules/@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2",
@@ -33,12 +32,5 @@ export const plexMono = localFont({
     },
   ],
   variable: "--font-plex-mono",
-  display: "swap",
-});
-
-export const sourceSerif = localFont({
-  src: "../../node_modules/@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2",
-  variable: "--font-source-serif",
-  weight: "200 900",
   display: "swap",
 });

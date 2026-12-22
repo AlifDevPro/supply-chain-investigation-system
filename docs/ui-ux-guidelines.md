@@ -13,20 +13,26 @@ Applies to every interface in this repository. Derived from `AGENTS.md` sections
    explicit strings. Never show 0, a dash or an empty cell for something unknown.
 5. Real events only. Live Activity renders persisted events. No timers, fabricated progress or animation
    stands in for backend work. A stage is "reached" only if an event exists.
-6. Synthetic data is labelled on every page (header badge and an in-page notice). Never invent statistics.
+6. Pages show only the signed-in organization's own data. There is no demo or fixture mode; with no data the
+   page says how to connect a source. Never invent statistics. Rows that carry `data_mode = synthetic`
+   (development seeds only) keep that label.
 7. Status is never conveyed by colour alone: every status has an icon or glyph, a text label and, where it
    helps, a distinct border style.
 
 ## 2. Look and feel
 
 - Light theme is primary; dark is an alternative (Light / Dark / System in the header).
-- Warm neutral surfaces, charcoal text, subtle 1px borders, one restrained moss accent (`--primary`).
-- Forbidden: navy/electric-blue dashboards, blue-purple gradients, neon, glass effects, decorative charts,
-  decorative AI imagery, gratuitous animation.
-- Elevation comes from borders. The only shadow is on overlays (popovers, menus).
+- Visual identity follows the supplied reference (`docs/adr/0006-reference-visual-identity.md`): near-white
+  canvas, white cards, soft grey bento tiles, hairline borders, navy-black ink (`--primary`) for text and
+  primary buttons, a dark-teal AI panel (`--ink-panel`), a pale-blue security panel (`--calm-panel`), and a
+  violet sparkle (`--spark`) on AI affordances only.
+- Forbidden: dark-navy page backgrounds, electric-blue accents, blue-purple gradients, neon, glass effects,
+  decorative charts, decorative AI imagery, gratuitous animation.
+- Elevation: page sections use `rounded-2xl bg-card shadow-float`; inner tiles `rounded-xl bg-muted/70`;
+  tables sit in `rounded-xl` hairline frames; overlays use `--overlay-shadow`.
 - Tokens live in `src/app/globals.css` as semantic variables; components use semantic Tailwind names
   (`bg-card`, `text-muted-foreground`, `border-border-strong`, `text-status-stale`). Do not hardcode hex values
-  in components. shadcn's `--accent` is a hover surface; brand moss is `--primary`.
+  in components. shadcn's `--accent` is a hover surface; brand ink is `--primary`.
 - Contrast is tested against the real token values (`src/lib/design/contrast.test.ts`): 4.5:1 for text,
   3:1 for UI boundaries and focus rings, in both themes.
 
@@ -36,9 +42,9 @@ Applies to every interface in this repository. Derived from `AGENTS.md` sections
 | --- | --- | --- |
 | UI text | IBM Plex Sans | 13px dense (`text-dense`), 14px body, 16px section titles |
 | Identifiers, timestamps, quantities | IBM Plex Mono | tabular numerals |
-| Page titles only | Source Serif 4 | the single editorial element |
+| Page and section titles | IBM Plex Sans, semibold, tight tracking | matches the reference's geometric headings |
 
-Scale 12 / 13 / 14 / 16 / 20 / 26 / 32. 4px spacing grid. Radii 4 / 6 / 8.
+Scale 12 / 13 / 14 / 16 / 20 / 26 / 32. 4px spacing grid. Radii 6 (controls) / 12 (tiles) / 16 (sections).
 
 ## 3. Status vocabulary
 
@@ -59,17 +65,16 @@ as a probability.
 
 Loading (`loading.tsx`, skeleton without shimmer), empty (`EmptyState`, says what would populate it), error
 (`ErrorState`, no internals), permission denied (`PermissionDeniedState`), stale (`StaleDataBanner` plus the
-freshness indicator). With fixture data these are reachable with `?scenario=empty|error|denied|stale`.
-With a store (`memory` / `database`) the scenario parameter is ignored; an unreachable store shows the
-error state with a safe hint and never substitutes fixtures.
+freshness indicator). An unreachable store shows the error state with a safe hint and never substitutes
+sample data. A new organization with no data sees `ConnectSourcesEmpty`, which links to Integrations.
 
 Error text must not leak stack traces, SQL, prompts or payloads. "Empty" describes the loaded view; it must
 not claim a record does not exist in the underlying systems.
 
 ## 5. Layout
 
-- Shell: collapsible left sidebar (Operate / Explore / Govern), 52px sticky header with breadcrumbs, data-mode
-  badge, theme toggle and account menu. The account menu shows the signed-in name, role and Sign out.
+- Shell: collapsible left sidebar (Operate / Explore / Govern), 52px sticky header with breadcrumbs, theme
+  toggle and account menu. The account menu shows the signed-in name, role, organization and Sign out.
   Unauthenticated visitors are redirected to `/login`. Export and settings edits stay disabled.
 - Overview order: needs attention, key metrics (each with a qualifier, an as-of time and a click-to-open definition; no hover-only content), the
   investigations table, recent signals, stage distribution, recent important events.
@@ -81,15 +86,12 @@ not claim a record does not exist in the underlying systems.
   rail follows the main column. Evidence opens a drawer showing source system, record id, location, observed
   and source-reported times, record version, extraction method and verification status, with a minimal excerpt.
 - Metrics must have a defined formula, source and window before they are shown (see `MetricCard`).
-- Data provenance (Phase 2): every Overview panel states its source (persisted signals vs fixture cases and
-  metrics) and the cases-as-of time. Live Activity connection state is "Recorded replay" for fixtures and
-  "Persisted snapshot" (with load time) for a store. Neither is a live stream and the copy says so.
+- Data provenance: every Overview panel states its source (the organization's store) and the cases-as-of
+  time. Live Activity connection state is "Persisted snapshot" (with load time); it is not a live stream and
+  the copy says so.
 - Signal handling is shown with `ProcessingStatusBadge` (rejected, duplicate, triaged, held for review) and
   `RevisionBadge`; each carries an icon and text, never color alone. Recent signals has an All / Held for
   review filter (`aria-pressed`). Held signals are never hidden by default.
-- "Submit synthetic signal" is a sheet on Live Activity, shown only when `ENABLE_SYNTHETIC_SUBMIT=true` and
-  the source is not fixtures. It posts through a server action that uses the server tenant; the result
-  (accepted, duplicate, rejected with issue paths) is shown inline.
 - Review Queue: held signals without a case, plus cases in `needs_review` or `awaiting_approval`. Acknowledge /
   Request more evidence / Dismiss are enabled when the signed-in role may review; otherwise they stay
   visible and disabled with `aria-describedby` stating the reason.
@@ -99,16 +101,21 @@ not claim a record does not exist in the underlying systems.
   edges cite the foreign-key column; inferred edges come from signal reference co-mentions. The source sheet
   links to `/investigations?ref=` and `/evidence?q=` for the record id.
 - Reports: metric cards with formula / source / window; bar lists with a text summary. Windows are `24h`,
-  `7d` or all. Source wording follows store mode (fixtures vs memory vs database) and always says not
-  operational. Formulas are documented in `docs/reports-and-metrics.md`. Verified outcomes count stored
+  `7d` or all. Source wording names the store (organization data in Postgres, or the development memory
+  store). Formulas are documented in `docs/reports-and-metrics.md`. Verified outcomes count stored
   `outcome.verified` events; verification rate uses executions completed as the denominator.
-- Integrations: ingest, store, AI, MCP catalog and connector cards. Unconfigured connectors say "not
-  configured". Activity is a 5s poll of persisted tool/connector events—never fabricated health or progress.
+- Integrations: reference-style hero (sources flowing into the workspace; solid lines only for providers the
+  organization actually connected), connected sources with the recorded result of the last sync, the provider
+  catalog (Gmail and Zoho Inventory connectable; others "Coming soon"), a connect dialog stating what is read
+  and what never happens, a connection sheet (Sync now, Gmail label, run history, two-step Disconnect), the
+  pale-blue "Secure by default" panel and an activity feed polled every 10s from persisted events. Never
+  "healthy" or "live" without a recorded sync. See `docs/integrations-oauth.md`.
 - Live Activity: optional `?filter=integration` for MCP/connector events only.
 - Audit & Security: append-only events as the audit trail; RLS and mutation guards read from Postgres when
   configured. Export is disabled.
-- Settings: read-only process configuration. Secrets (`DATABASE_URL`, `INGEST_API_KEY`, `SESSION_SECRET`,
-  `MCP_API_KEY`, connector keys) appear only as set or not set.
+- Settings: organization profile, organization API keys (ingest and MCP; managers create and revoke, the key
+  is shown once), and read-only process configuration. Secrets (`DATABASE_URL`, `SESSION_SECRET`,
+  `INTEGRATIONS_ENCRYPTION_KEY`, OAuth clients) appear only as set or not set.
 
 ## 6. Accessibility
 

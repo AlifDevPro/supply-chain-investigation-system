@@ -34,8 +34,7 @@ beforeEach(async () => {
     investigation: { signals: r, investigations, reader, extraction: { signals: r, extractions, ai: MOCK_AI } },
   });
   deps = {
-    apiKey: KEY,
-    tenantId: TENANT,
+    authenticate: async (presented) => (keysMatch(presented, KEY) ? TENANT : null),
     getStore: async () => store(repo),
     limiter: new FixedWindowRateLimiter(30, 60_000),
     authFailureLimiter: new FixedWindowRateLimiter(60, 60_000),
@@ -89,10 +88,16 @@ describe("POST /api/signals", () => {
     expect(await repo.listSignals(TENANT, { limit: 5 })).toEqual([]);
   });
 
-  it("503 ingestion_disabled when no key is configured (fails closed)", async () => {
-    const res = await handleIngest(post(relevant()), { ...deps, apiKey: undefined });
+  it("401 when the organization has no active ingest key (fails closed)", async () => {
+    const res = await handleIngest(post(relevant()), { ...deps, authenticate: async () => null });
+    expect(res.status).toBe(401);
+    expect(await repo.listSignals(TENANT, { limit: 5 })).toEqual([]);
+  });
+
+  it("503 store_unavailable when key lookup fails, without leaking the cause", async () => {
+    const res = await handleIngest(post(relevant()), { ...deps, authenticate: async () => { throw new Error("password=hunter2"); } });
     expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("ingestion_disabled");
+    expect(JSON.stringify(await res.json())).not.toContain("hunter2");
   });
 
   it("503 ingestion_disabled when no store is configured", async () => {
@@ -137,7 +142,7 @@ describe("POST /api/signals", () => {
     expect(await repo.listSignals("tenant-other", { limit: 5 })).toEqual([]);
   });
 
-  it("stores accepted signals under the server-configured tenant only", async () => {
+  it("stores accepted signals under the key's organization only", async () => {
     await repo.ensureTenant("tenant-other", "Other");
     await handleIngest(post(relevant(), { "x-tenant-id": "tenant-other" }), deps);
     expect(await repo.listSignals(TENANT, { limit: 5 })).toHaveLength(1);

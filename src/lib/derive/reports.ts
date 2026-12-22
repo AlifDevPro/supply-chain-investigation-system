@@ -181,13 +181,10 @@ export function computeReportMetrics(input: {
   };
 }
 
-/** Human-readable source line for Reports. Always notes synthetic/demo data; distinguishes fixtures from a store. */
-export function reportDataSourceLabel(mode: "fixtures" | "memory" | "database"): string {
-  if (mode === "fixtures") {
-    return "Synthetic fixture signals, events, cases and extractions. Not operational data.";
-  }
+/** Human-readable source line for Reports. */
+export function reportDataSourceLabel(mode: "memory" | "database"): string {
   if (mode === "database") {
-    return "Synthetic data in Supabase Postgres (signals, events, cases, extractions). Not operational data.";
+    return "Your organization's signals, events, cases and extractions in Postgres.";
   }
-  return "Synthetic data in server memory (signals, events, cases, extractions; resets on restart). Not operational data.";
+  return "Development store in server memory (signals, events, cases, extractions; resets on restart).";
 }

@@ -11,7 +11,7 @@ export function EvidenceList({ evidence, onOpen }: { evidence: EvidenceItem[]; o
           <button
             type="button"
             onClick={() => onOpen(e.id)}
-            className="w-full rounded-md border bg-card p-3 text-left hover:bg-surface-sunken focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full rounded-xl border border-border/70 bg-card p-3 text-left transition-shadow hover:shadow-float focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-mono text-xs text-primary">{e.id}</span>

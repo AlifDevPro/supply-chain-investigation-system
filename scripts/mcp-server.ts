@@ -1,12 +1,13 @@
 /**
  * Stdio MCP server for Cursor / MCP Inspector. Inherits process env (never browser-exposed).
- * Run: npm run mcp
+ * Run: npm run mcp -- --tenant <organization-id> (every tool call is scoped to that organization)
  * Requires DATA_SOURCE=memory or database and a store with business records.
  */
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { createMcpServer } from "@/lib/mcp/create-server";
 import { EnvError, parseEnv } from "@/lib/env";
-import { getRuntime, mcpHostDeps } from "@/lib/runtime";
+import { forTenant, getRuntime, mcpHostDeps } from "@/lib/runtime";
+import { tenantArg } from "./tenant-arg";
 
 async function main() {
   try {
@@ -15,12 +16,13 @@ async function main() {
     console.error(error instanceof EnvError ? error.message : "Invalid environment.");
     process.exit(1);
   }
-  const runtime = await getRuntime();
-  if (!runtime) {
-    console.error("DATA_SOURCE=fixtures has no live store. Use memory or database for MCP.");
+  const tenantId = tenantArg("npm run mcp -- --tenant <organization-id>");
+  const base = await getRuntime();
+  if (!base) {
+    console.error("No store is configured.");
     process.exit(1);
   }
-  const server = createMcpServer(mcpHostDeps(runtime), { kind: "stdio", id: "stdio" });
+  const server = createMcpServer(mcpHostDeps(forTenant(base, tenantId)), { kind: "stdio", id: "stdio" });
   const transport = new StdioServerTransport();
   await server.connect(transport);
 }

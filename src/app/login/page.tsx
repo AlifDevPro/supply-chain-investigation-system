@@ -5,7 +5,7 @@ import { AuthFrame } from "@/components/auth/auth-frame";
 import { GoogleSignIn } from "@/components/auth/google-sign-in";
 import { googleConfigured } from "@/lib/auth/google-oauth";
 import { safeNext } from "@/lib/auth/safe-next";
-import { readSession } from "@/lib/auth/session";
+import { currentMember } from "@/lib/runtime";
 import { getEnv } from "@/lib/env";
 import { LoginForm } from "./login-form";
 
@@ -15,19 +15,20 @@ const GOOGLE_ERRORS: Record<string, string> = {
   google: "Google sign-in could not be completed. Try again, or use email.",
   google_unconfigured: "Google sign-in is not configured on this server.",
   google_limited: "Too many Google sign-in attempts. Wait a minute and try again.",
+  removed: "Your access to that organization was removed. Ask a manager for a new invite.",
 };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  const session = await readSession();
+  const session = await currentMember().catch(() => null);
   const next = safeNext(params.next);
   if (session) redirect(next);
   const errorKey = typeof params.error === "string" ? params.error : "";
   const googleError = GOOGLE_ERRORS[errorKey] ?? null;
   return (
     <AuthFrame
-      title="Sign in"
-      description="A signed-in role is required to review cases and approve proposed actions. The ingest API is separate and uses its own key."
+      title="Welcome back"
+      description="Sign in to your organization's investigation workspace."
     >
       <div className="space-y-4">
         <GoogleSignIn next={next} configured={googleConfigured(getEnv())} label="Sign in with Google" />

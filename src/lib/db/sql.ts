@@ -12,3 +12,8 @@ export interface SqlClient extends SqlQueryable {
   transaction<T>(fn: (tx: SqlQueryable) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 }
+
+/** Reads a row's data_mode. Rows without the column (older selects) are treated as live. */
+export function modeOf(row: SqlRow): "live" | "synthetic" {
+  return row.data_mode === "synthetic" ? "synthetic" : "live";
+}

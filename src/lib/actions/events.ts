@@ -23,6 +23,6 @@ export function actionEvent(params: {
     retryCount: 0,
     errorClass: null,
     metadata: params.metadata,
-    dataMode: "synthetic",
+    dataMode: "live",
   };
 }

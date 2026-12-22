@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
-import { getActivityData } from "@/lib/data";
+import { fixtureActivity } from "@/test/fixture-views";
 import type { ActivityData } from "@/lib/data";
 import { axeViolations } from "@/test/axe";
 import { EventLog } from "./event-log";
@@ -19,7 +19,7 @@ beforeAll(() => {
 
 let data: ActivityData;
 beforeAll(async () => {
-  data = await getActivityData();
+  data = fixtureActivity();
 });
 
 describe("PipelineStageRail", () => {

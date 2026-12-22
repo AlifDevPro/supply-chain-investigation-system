@@ -46,7 +46,7 @@ export async function approveAction(params: {
       parameterDigest: action.parameterDigest,
       actorUserId: params.actor.userId,
       at: now,
-      dataMode: "synthetic",
+      dataMode: "live",
     });
   }
   const updated: StoredProposedAction = { ...action, status: "approved", updatedAt: now };

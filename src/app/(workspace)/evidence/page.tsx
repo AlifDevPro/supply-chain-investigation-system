@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ExploreFrame } from "@/components/common/explore-frame";
 import { EvidenceExplorer } from "@/components/evidence/evidence-explorer";
-import { parseScenario } from "@/lib/data";
 import { getEvidenceExplorerData } from "@/lib/data/pages";
 import { settle } from "@/lib/data/settle";
 
@@ -12,8 +11,7 @@ const DESCRIPTION = "Evidence from the latest run of each case. Open a row for p
 
 export default async function EvidencePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const search = await searchParams;
-  const scenario = parseScenario(search.scenario);
-  const result = await settle(getEvidenceExplorerData(scenario, search));
+  const result = await settle(getEvidenceExplorerData(search));
   if (!result.ok) {
     return <ExploreFrame title="Evidence Explorer" description={DESCRIPTION} error={result.error} what="evidence" />;
   }

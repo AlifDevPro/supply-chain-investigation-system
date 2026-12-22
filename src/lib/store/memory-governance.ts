@@ -35,10 +35,10 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
     this.requireTenant(user.tenantId);
     if (!user.passwordHash && !user.googleSub) throw new Error("A user needs a password or a Google subject.");
     const i = this.db.users.findIndex((u) => u.tenantId === user.tenantId && u.id === user.id);
-    const emailClash = this.db.users.find((u) => u.tenantId === user.tenantId && u.email === user.email && u.id !== user.id);
+    const emailClash = this.db.users.find((u) => u.email === user.email && !(u.tenantId === user.tenantId && u.id === user.id));
     if (emailClash) throw new UniqueViolationError("users_email");
     const subClash = user.googleSub
-      ? this.db.users.find((u) => u.tenantId === user.tenantId && u.googleSub === user.googleSub && u.id !== user.id)
+      ? this.db.users.find((u) => u.googleSub === user.googleSub && !(u.tenantId === user.tenantId && u.id === user.id))
       : undefined;
     if (subClash) throw new UniqueViolationError("users_google_sub");
     if (i >= 0) this.db.users[i] = clone(user);
@@ -49,7 +49,7 @@ export class InMemoryGovernanceRepository implements GovernanceRepository {
     this.requireTenant(tenantId);
     const user = this.db.users.find((u) => u.tenantId === tenantId && u.id === userId);
     if (!user) throw new ForeignKeyViolationError("users");
-    const clash = this.db.users.find((u) => u.tenantId === tenantId && u.googleSub === googleSub && u.id !== userId);
+    const clash = this.db.users.find((u) => u.googleSub === googleSub && !(u.tenantId === tenantId && u.id === userId));
     if (clash) throw new UniqueViolationError("users_google_sub");
     user.googleSub = googleSub;
   }

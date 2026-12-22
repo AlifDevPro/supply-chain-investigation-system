@@ -6,7 +6,7 @@ import {
   type RequirementRecord,
   type ShipmentRecord,
 } from "@/lib/investigation/records";
-import type { BusinessDataset } from "@/lib/investigation/seed-records";
+import { emptyDataset, type BusinessDataset, type BusinessRecordWriter, type UpsertResult } from "@/lib/store/business-dataset";
 import { CATALOG_ROW_LIMIT, emptyCatalog, type BusinessRecordCatalog, type CatalogSnapshot } from "./catalog-types";
 
 interface TenantData {
@@ -20,11 +20,45 @@ const LIMIT = MAX_ROWS_PER_CALL + 1;
  * In-memory business-record reader over a synthetic dataset, per tenant. Used by unit tests and the
  * `DATA_SOURCE=memory` development mode. Same semantics as the Postgres reader.
  */
-export class InMemoryBusinessRecordReader implements BusinessRecordReader, BusinessRecordCatalog {
+export class InMemoryBusinessRecordReader implements BusinessRecordReader, BusinessRecordCatalog, BusinessRecordWriter {
   private readonly tenants = new Map<string, TenantData>();
 
   load(tenantId: string, dataset: BusinessDataset, updatedAt: string): void {
     this.tenants.set(tenantId, { dataset: structuredClone(dataset), updatedAt });
+  }
+
+  /** Merges rows by key (same semantics as the Postgres upsert with refresh). */
+  /** The memory store keeps no per-row provenance; the source system argument is accepted for interface parity. */
+  async upsertFromSource(tenantId: string, incoming: BusinessDataset): Promise<UpsertResult> {
+    const current = this.tenants.get(tenantId) ?? { dataset: emptyDataset(), updatedAt: new Date().toISOString() };
+    const result: UpsertResult = { inserted: 0, updated: 0, unchanged: 0 };
+    const merge = <T>(rows: T[], next: T[], key: (row: T) => string) => {
+      for (const row of next) {
+        const i = rows.findIndex((r) => key(r) === key(row));
+        if (i < 0) {
+          rows.push(structuredClone(row));
+          result.inserted += 1;
+        } else if (JSON.stringify(rows[i]) !== JSON.stringify(row)) {
+          rows[i] = structuredClone(row);
+          result.updated += 1;
+        } else {
+          result.unchanged += 1;
+        }
+      }
+    };
+    const d = current.dataset;
+    merge(d.suppliers, incoming.suppliers, (r) => r.id);
+    merge(d.materials, incoming.materials, (r) => r.id);
+    merge(d.locations, incoming.locations, (r) => r.id);
+    merge(d.purchaseOrders, incoming.purchaseOrders, (r) => r.id);
+    merge(d.poLines, incoming.poLines, (r) => `${r.purchaseOrderId}/${r.lineNo}`);
+    merge(d.productionOrders, incoming.productionOrders, (r) => r.id);
+    merge(d.requirements, incoming.requirements, (r) => `${r.productionOrderId}/${r.materialId}`);
+    merge(d.balances, incoming.balances, (r) => r.id);
+    merge(d.reservations, incoming.reservations, (r) => r.id);
+    merge(d.shipments, incoming.shipments, (r) => r.id);
+    this.tenants.set(tenantId, { dataset: d, updatedAt: new Date().toISOString() });
+    return result;
   }
 
   hasData(tenantId: string): boolean {

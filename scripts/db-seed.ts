@@ -3,16 +3,18 @@
  *  1. business records (suppliers, materials, orders, inventory, shipments), idempotently;
  *  2. ~11 labelled submissions through the real pipeline, each investigated like a live submission.
  *
- * Run: npm run db:seed
+ * Development only (refuses NODE_ENV=production). Every seeded row is labelled synthetic.
+ * Run: npm run db:seed -- --tenant <organization-id>
  *   --refresh-records  update changed business rows (dates are relative to today) and bump record_version
  *   --force            replay every submission even if the tenant already has signals
  * When the tenant already has signals, only submissions whose source record id is not stored yet are sent.
  */
 import { createAiConfig } from "@/lib/ai/config";
+import { refuseInProduction, tenantArg } from "./tenant-arg";
 import { createPostgresClient } from "@/lib/db/postgres-client";
 import { parseEnv } from "@/lib/env";
-import { SEED_SUBMISSIONS, seedSyntheticSignals } from "@/lib/ingestion/seed";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { SEED_SUBMISSIONS, seedSyntheticSignals } from "@/test/seed-signals";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 import { PostgresSignalRepository } from "@/lib/store/postgres";
 import { PostgresExtractionRepository } from "@/lib/store/postgres-extractions";
 import { PostgresInvestigationRepository } from "@/lib/store/postgres-investigations";
@@ -26,7 +28,8 @@ async function main() {
     console.error("DATABASE_URL is not set. Add it to .env.local (see .env.example).");
     process.exit(1);
   }
-  const tenantId = process.env.DEMO_TENANT_ID?.trim() || "tenant-demo";
+  refuseInProduction("db:seed");
+  const tenantId = tenantArg("npm run db:seed -- --tenant <organization-id> [--refresh-records] [--force]");
   const force = process.argv.includes("--force");
   const refresh = process.argv.includes("--refresh-records");
   // AI extraction for seeded signals follows AI_PROVIDER (off by default); it never changes cases.

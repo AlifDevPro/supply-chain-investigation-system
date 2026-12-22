@@ -16,7 +16,7 @@ export function RunHistory({ runs, linkedSignalIds }: { runs: RunSummary[]; link
       {runs.length === 0 ? (
         <p className="text-dense text-text-tertiary">No completed runs.</p>
       ) : (
-        <div className="overflow-x-auto rounded-md border">
+        <div className="overflow-x-auto rounded-xl border border-border/70">
           <table className="w-full min-w-[36rem] text-dense">
             <caption className="sr-only">Investigation runs, newest first</caption>
             <thead className="bg-surface-sunken text-left text-xs text-muted-foreground">

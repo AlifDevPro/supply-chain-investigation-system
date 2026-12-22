@@ -185,7 +185,7 @@ export function CaseWorkspace({
         </div>
 
         <aside aria-label="Evidence, timeline and audit" className="min-w-0 lg:sticky lg:top-[68px]">
-          <Tabs defaultValue="evidence" className="rounded-md border bg-card">
+          <Tabs defaultValue="evidence" className="rounded-2xl bg-card shadow-float">
             <TabsList className="m-2 grid w-[calc(100%-1rem)] grid-cols-3">
               <TabsTrigger value="evidence">Evidence{detail.evidence.length > 0 ? ` (${detail.evidence.length})` : ""}</TabsTrigger>
               <TabsTrigger value="timeline">Timeline</TabsTrigger>

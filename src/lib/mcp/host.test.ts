@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 import { InMemoryIntegrationRepository } from "@/lib/store/memory-integrations";
 import { InMemoryBusinessRecordReader } from "@/lib/store/memory-records";
 import { InMemorySignalRepository, MemoryDb } from "@/lib/store/memory";

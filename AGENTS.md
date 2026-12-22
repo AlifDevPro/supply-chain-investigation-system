@@ -967,3 +967,11 @@ Never claim that an integration, test, deployment, model, event stream, or busin
 Build a system that can explain what it knows, where that information came from, what remains uncertain, how its calculations were produced, which actions are authorized, and whether the intended outcome actually occurred.
 
 Prefer a smaller, working, secure, testable system over a large collection of impressive but unverified features.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

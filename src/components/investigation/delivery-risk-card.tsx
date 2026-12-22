@@ -58,7 +58,7 @@ export function DeliveryRiskCard({ risk, onOpenEvidence }: { risk: DeliveryRiskR
             {risk.expectedArrival ? "None among the open requirements retrieved." : "Cannot be determined without an expected arrival."}
           </p>
         ) : (
-          <ul className="divide-y rounded-md border text-dense">
+          <ul className="divide-y rounded-xl border border-border/70 text-dense">
             {risk.affectedOrders.map((o) => (
               <li key={o.productionOrderId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5">
                 <span className="font-mono text-xs">{o.productionOrderId}</span>

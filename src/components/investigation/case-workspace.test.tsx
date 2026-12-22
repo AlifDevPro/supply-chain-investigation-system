@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
-import { getInvestigationDetail } from "@/lib/data";
+import { fixtureDetail } from "@/test/fixture-views";
 import type { InvestigationDetail } from "@/lib/domain";
 import { axeViolations } from "@/test/axe";
 import { CaseWorkspace } from "./case-workspace";
@@ -20,8 +20,8 @@ beforeAll(() => {
 let detail2041: InvestigationDetail;
 let detail2043: InvestigationDetail;
 beforeAll(async () => {
-  detail2041 = (await getInvestigationDetail("INV-2041")).detail;
-  detail2043 = (await getInvestigationDetail("INV-2043")).detail;
+  detail2041 = fixtureDetail("INV-2041");
+  detail2043 = fixtureDetail("INV-2043");
 });
 
 describe("investigation workspace: INV-2041 (README example)", () => {

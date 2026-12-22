@@ -44,7 +44,7 @@ export async function seedDemoUsers(
       googleSub: existing?.googleSub ?? null,
       disabledAt: null,
       createdAt: existing?.createdAt ?? now.toISOString(),
-      dataMode: "synthetic",
+      dataMode: "live",
     };
     await governance.upsertUser(row);
     seeded.push(spec.email);

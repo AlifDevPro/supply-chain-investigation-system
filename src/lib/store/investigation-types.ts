@@ -1,3 +1,4 @@
+import type { DataMode } from "@/lib/domain/common";
 import type {
   CaseState,
   Claim,
@@ -39,7 +40,7 @@ export interface StoredCase {
   latestRunId: string | null;
   openedAt: string;
   updatedAt: string;
-  dataMode: "synthetic";
+  dataMode: DataMode;
 }
 
 export interface CaseLink {

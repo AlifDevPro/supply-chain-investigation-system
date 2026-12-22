@@ -48,8 +48,8 @@ Demo / synthetic data is always labelled as such in the Reports source line.
 
 `reportDataSourceLabel(mode)`:
 
-- fixtures → synthetic fixture wording
-- memory → synthetic data in server memory
-- database → synthetic data in Supabase Postgres
+- memory → development store in server memory (resets on restart)
+- database → the organization's signals, events, cases and extractions in Postgres
 
-Always ends with “Not operational data.”
+Metrics are computed from the signed-in organization's records only. Rows carry their own `data_mode`
+(`live` or `synthetic`); the report does not relabel them.

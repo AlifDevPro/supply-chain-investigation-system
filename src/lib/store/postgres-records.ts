@@ -11,7 +11,7 @@ import {
   shipmentRecordSchema,
   type RecordMeta,
 } from "@/lib/investigation/records";
-import type { BusinessDataset } from "@/lib/investigation/seed-records";
+import type { BusinessDataset, BusinessRecordWriter } from "@/lib/store/business-dataset";
 
 const LIMIT = MAX_ROWS_PER_CALL + 1;
 const iso = (value: unknown): string => (value instanceof Date ? value : new Date(String(value))).toISOString();
@@ -188,23 +188,25 @@ interface TableSpec {
   keys: string[];
   columns: Array<[name: string, type: string]>;
   rows: Array<Record<string, unknown>>;
+  /** Table has the `source_system` provenance column (migration 0009). */
+  provenance?: boolean;
 }
 
 function specs(d: BusinessDataset): TableSpec[] {
   return [
-    { table: "suppliers", keys: ["id"], columns: [["id", "text"], ["name", "text"]], rows: d.suppliers },
+    { table: "suppliers", provenance: true, keys: ["id"], columns: [["id", "text"], ["name", "text"]], rows: d.suppliers },
     {
-      table: "materials", keys: ["id"],
+      table: "materials", provenance: true, keys: ["id"],
       columns: [["id", "text"], ["description", "text"], ["variant", "text"], ["base_unit", "text"]],
       rows: d.materials.map((m) => ({ id: m.id, description: m.description, variant: m.variant, base_unit: m.baseUnit })),
     },
-    { table: "locations", keys: ["id"], columns: [["id", "text"], ["name", "text"], ["kind", "text"]], rows: d.locations },
+    { table: "locations", provenance: true, keys: ["id"], columns: [["id", "text"], ["name", "text"], ["kind", "text"]], rows: d.locations },
     {
-      table: "purchase_orders", keys: ["id"], columns: [["id", "text"], ["supplier_id", "text"], ["status", "text"]],
+      table: "purchase_orders", provenance: true, keys: ["id"], columns: [["id", "text"], ["supplier_id", "text"], ["status", "text"]],
       rows: d.purchaseOrders.map((p) => ({ id: p.id, supplier_id: p.supplierId, status: p.status })),
     },
     {
-      table: "purchase_order_lines", keys: ["purchase_order_id", "line_no"],
+      table: "purchase_order_lines", provenance: true, keys: ["purchase_order_id", "line_no"],
       columns: [["purchase_order_id", "text"], ["line_no", "integer"], ["material_id", "text"], ["quantity", "numeric"],
         ["unit", "text"], ["promised_date", "date"], ["destination_location_id", "text"]],
       rows: d.poLines.map((l) => ({
@@ -224,7 +226,7 @@ function specs(d: BusinessDataset): TableSpec[] {
       })),
     },
     {
-      table: "inventory_balances", keys: ["id"],
+      table: "inventory_balances", provenance: true, keys: ["id"],
       columns: [["id", "text"], ["material_id", "text"], ["location_id", "text"], ["lot", "text"], ["on_hand", "numeric"],
         ["unit", "text"], ["quality_status", "text"], ["counted_at", "timestamptz"]],
       rows: d.balances.map((b) => ({
@@ -254,15 +256,16 @@ export interface SeedRecordsResult {
 }
 
 /**
- * Writes the synthetic dataset for one tenant (seed scripts only; the application never writes business
- * records). Existing rows are left alone unless `refresh` is set, in which case changed rows are updated and
- * their `record_version` is incremented so evidence from earlier runs still points at the older version.
+ * Upserts business records for one tenant inside one transaction. Seed scripts pass synthetic data; connected
+ * sources (Zoho Inventory) pass live data with their `sourceSystem`. Without `refresh` existing rows are left
+ * alone. With `refresh`, changed rows are updated and their `record_version` is incremented so evidence from
+ * earlier runs still points at the older version.
  */
-export async function seedBusinessDataset(
+export async function writeBusinessDataset(
   client: SqlClient,
   tenantId: string,
   dataset: BusinessDataset,
-  options: { refresh?: boolean } = {},
+  options: { refresh?: boolean; dataMode: "live" | "synthetic"; sourceSystem: string | null },
 ): Promise<SeedRecordsResult> {
   return client.transaction(async (q) => {
     const result: SeedRecordsResult = { inserted: 0, updated: 0, unchanged: 0 };
@@ -270,18 +273,23 @@ export async function seedBusinessDataset(
       if (spec.rows.length === 0) continue;
       const names = spec.columns.map(([n]) => n);
       const values = names.filter((n) => !spec.keys.includes(n));
+      const extraCols = spec.provenance ? ", data_mode, source_system" : ", data_mode";
+      const extraVals = spec.provenance ? ", $3, $4" : ", $3";
+      const updated = spec.provenance ? [...values, "source_system"] : values;
       const conflict = options.refresh
-        ? `do update set ${values.map((n) => `${n} = excluded.${n}`).join(", ")},
+        ? `do update set ${updated.map((n) => `${n} = excluded.${n}`).join(", ")},
              record_version = ${spec.table}.record_version + 1, updated_at = now()
            where (${values.map((n) => `${spec.table}.${n}`).join(", ")}) is distinct from (${values.map((n) => `excluded.${n}`).join(", ")})`
         : "do nothing";
+      const params: unknown[] = [tenantId, JSON.stringify(spec.rows), options.dataMode];
+      if (spec.provenance) params.push(options.sourceSystem);
       const rows = await q.query(
-        `insert into ${spec.table} (tenant_id, ${names.join(", ")}, data_mode)
-         select $1, ${names.map((n) => `x.${n}`).join(", ")}, 'synthetic'
+        `insert into ${spec.table} (tenant_id, ${names.join(", ")}${extraCols})
+         select $1, ${names.map((n) => `x.${n}`).join(", ")}${extraVals}
            from jsonb_to_recordset($2::text::jsonb) as x(${spec.columns.map(([n, t]) => `${n} ${t}`).join(", ")})
          on conflict (tenant_id, ${spec.keys.join(", ")}) ${conflict}
          returning (xmax = 0) as inserted`,
-        [tenantId, JSON.stringify(spec.rows)],
+        params,
       );
       const inserted = rows.filter((r) => r.inserted === true).length;
       result.inserted += inserted;
@@ -290,4 +298,23 @@ export async function seedBusinessDataset(
     }
     return result;
   });
+}
+
+/** Writes the synthetic dataset for one tenant (seed scripts and tests only). */
+export async function seedBusinessDataset(
+  client: SqlClient,
+  tenantId: string,
+  dataset: BusinessDataset,
+  options: { refresh?: boolean } = {},
+): Promise<SeedRecordsResult> {
+  return writeBusinessDataset(client, tenantId, dataset, { refresh: options.refresh, dataMode: "synthetic", sourceSystem: null });
+}
+
+/** Business records written by connected sources. */
+export class PostgresBusinessRecordWriter implements BusinessRecordWriter {
+  constructor(private readonly client: SqlClient) {}
+
+  upsertFromSource(tenantId: string, dataset: BusinessDataset, sourceSystem: string): Promise<SeedRecordsResult> {
+    return writeBusinessDataset(this.client, tenantId, dataset, { refresh: true, dataMode: "live", sourceSystem });
+  }
 }

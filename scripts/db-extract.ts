@@ -5,6 +5,7 @@
  * next run; completed ones are not repeated. Results never change cases or calculations.
  * Run: npm run db:extract -- --backfill [--limit N]
  */
+import { tenantArg } from "./tenant-arg";
 import { createAiConfig } from "@/lib/ai/config";
 import { createPostgresClient } from "@/lib/db/postgres-client";
 import { EnvError, parseEnv } from "@/lib/env";
@@ -38,7 +39,7 @@ async function main() {
     console.error("AI_PROVIDER is none (AI off). Set AI_PROVIDER=mock or AI_PROVIDER=ollama to extract.");
     process.exit(1);
   }
-  const tenantId = env.DEMO_TENANT_ID;
+  const tenantId = tenantArg("npm run db:extract -- --tenant <organization-id> [--limit N]");
   const client = createPostgresClient(env.DATABASE_URL, { max: 1 });
   try {
     const signals = new PostgresSignalRepository(client);

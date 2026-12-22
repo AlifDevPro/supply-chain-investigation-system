@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
-import { evidence2041 } from "@/fixtures/investigation-2041";
+import { evidence2041 } from "@/test/fixtures/investigation-2041";
 import { axeViolations } from "@/test/axe";
 import { EvidenceExplorer } from "./evidence-explorer";
 

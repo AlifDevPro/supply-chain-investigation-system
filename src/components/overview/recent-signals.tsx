@@ -38,8 +38,8 @@ export function RecentSignals({ signals }: { signals: SignalRecord[] }) {
             aria-pressed={view === key}
             onClick={() => setView(key)}
             className={cn(
-              "h-7 rounded-sm border px-2 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              view === key ? "border-primary bg-primary-subtle text-primary-subtle-foreground" : "bg-card text-muted-foreground hover:text-foreground",
+              "h-7 rounded-full px-3 text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              view === key ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground",
             )}
           >
             {label}
@@ -47,7 +47,7 @@ export function RecentSignals({ signals }: { signals: SignalRecord[] }) {
         ))}
       </div>
       {shown.length === 0 ? (
-        <p className="rounded-md border border-dashed p-3 text-dense text-muted-foreground">No recent signals are held for review.</p>
+        <p className="rounded-xl bg-background p-3 text-dense text-muted-foreground">No recent signals are held for review.</p>
       ) : (
         <ul className="divide-y">
           {shown.map((s) => (

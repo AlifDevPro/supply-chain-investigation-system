@@ -1,10 +1,9 @@
 # Investigation event schema (Phase 1 contract, extended in Phases 2, 3 and 4)
 
 Source of truth: `src/lib/domain/events.ts` (zod schema `investigationEventSchema`).
-Live Activity renders these records. With `DATA_SOURCE=fixtures` (default) they come from a recorded
-synthetic fixture (`src/fixtures/dataset.ts`) and the UI says "Replaying recorded synthetic events".
-With `DATA_SOURCE=memory` or `database` (Phase 2) they are persisted by the ingestion pipeline and the UI
-says "Persisted snapshot": events read from the store when the page loaded, not a live stream. When SSE is
+Live Activity renders these records for the signed-in organization only. They are persisted by the
+ingestion pipeline, investigations, reviews and connectors, and the UI says "Persisted snapshot": events read
+from the store when the page loaded, not a live stream. There is no fixture or replay mode. When SSE is
 introduced the components keep the same contract.
 
 Persisted events are append-only: database triggers reject `update` and `delete` on `signal_events`.
@@ -19,7 +18,7 @@ Persisted events are append-only: database triggers reject `update` and `delete`
 - `signalId`: originating signal, when the event belongs to one.
 - `correlationId`: joins every event of one signal or action. Used for the signal trace.
 - `type`: one of the conventional names in `eventTypeSchema` (`signal.received`, `triage.completed`, ...).
-- `stage`: one of `received, validated, deduplicated, triaged, evidence, impact, case, extraction, review, action, verified, integration`.
+- `stage`: one of `received, validated, deduplicated, triaged, evidence, impact, case, extraction, review, action, verified, integration, access, assistant`.
 - `status`: `completed | failed | retrying | waiting | skipped`.
 - `occurredAt`: server-generated ISO timestamp. Clients never set it.
 - `durationMs`: measured duration, or `null`. `null` is displayed as "not measured", never invented.
@@ -99,27 +98,62 @@ Written after a signed-in review or approval. `metadata.actor` is the signed-in 
 
 `action.execution_completed` is not `outcome.verified`. See `docs/review-and-actions.md`.
 
-### Phase 6 MCP and connector events
+### MCP and connected-source events
 
-Written by the MCP tool host and HTTPS connector pollers. `signalId` and `caseId` are usually null.
-Stage is always `integration`. See `docs/mcp-and-integrations.md`.
+Written by the MCP tool host and by Gmail / Zoho Inventory connections. `signalId` and `caseId` are null.
+Stage is always `integration`. See `docs/mcp-and-integrations.md` and `docs/integrations-oauth.md`.
+`connector` is the provider id (`gmail` or `zoho_inventory`). Metadata never contains tokens, message text
+or cursors.
 
 | Type | Status | Metadata (safe only) |
 | --- | --- | --- |
 | `tool.called` | `completed` | `tool`, `actorKind`, `callId` |
 | `tool.completed` | `completed` | `tool`, `callId`, `rows`, `truncated` |
 | `tool.failed` | `failed` | `tool`, `callId`, `reason` (+ `errorClass`) |
-| `connector.poll_started` | `completed` | `connector`, `runId`, `configured` |
-| `connector.poll_completed` | `completed` | `connector`, `runId`, `signalsIngested`, optional `httpStatusClass` |
-| `connector.poll_failed` | `failed` | `connector`, `runId`, `signalsIngested`, optional `httpStatusClass` (+ `errorClass`) |
+| `connector.connected` | `completed` | `connector`, `connectionId`, `reconnected`, `userId` |
+| `connector.disconnected` | `completed` | `connector`, `connectionId`, `providerRevoked` |
+| `connector.poll_started` | `completed` | `connector`, `connectionId`, `runId` |
+| `connector.poll_completed` | `completed` | `connector`, `connectionId`, `runId`, `signalsIngested` |
+| `connector.poll_failed` | `failed` | `connector`, `connectionId`, `runId`, `signalsIngested` (+ `errorClass`) |
 
 Append-only tables `tool_calls` and `connector_runs` mirror these for the Integrations activity feed.
 Secrets and full source payloads are never stored in metadata.
+
+### Team and access events
+
+Written when a manager changes the team or an organization OAuth app. Stage is `access`, which is
+recorded for Audit but is not part of a signal's pipeline (the stage rail and signal traces use
+`PIPELINE_STAGES`, which excludes it). `actor` is the acting member's display name. Metadata never
+contains invite tokens, links, passwords or client secrets.
+
+| Type | Status | Metadata (safe only) |
+| --- | --- | --- |
+| `member.invited` | `completed` | `actor`, `invitationId`, `role`, `emailBound` |
+| `member.invite_revoked` | `completed` | `actor`, `invitationId` |
+| `member.joined` | `completed` | `actor`, `userId`, `role`, `method` (`password` or `google`) |
+| `member.role_changed` | `completed` | `actor`, `userId`, `from`, `to` |
+| `member.removed` | `completed` | `actor`, `userId`, `role` |
+| `oauth_app.saved` | `completed` | `actor`, `provider` |
+| `oauth_app.removed` | `completed` | `actor`, `provider` |
+
+### AI settings and assistant events
+
+`ai.enabled` / `ai.disabled` use stage `access` (metadata `actor`, `userId`). Each Ask AI question writes one
+`assistant.answered` (`completed`) or `assistant.failed` (`failed`) event with stage `assistant`, which is
+also excluded from `PIPELINE_STAGES`. `method` is `{kind: "model", name: "openai:<model>"}`.
+
+| Type | Status | Metadata (safe only) |
+| --- | --- | --- |
+| `ai.enabled` / `ai.disabled` | `completed` | `actor`, `userId` |
+| `assistant.answered` | `completed` | `queryId`, `userId`, `actor`, `tools`, `model`, `inputTokens`, `outputTokens` |
+| `assistant.failed` | `failed` | as above plus `failure` |
+
+The question text, tool rows and model output are never in event metadata; they are in `ai_queries`.
 
 ## Consumer rules (UI)
 
 - Dedupe by `id`; sort by `occurredAt` then `sequence`.
 - Show connection state (connected, reconnecting, stale, disconnected) separately from event status.
 - Handle permission errors and unavailable data with explicit states, not empty tables.
-- Limitation: there is no live stream yet. Connection state is "Recorded replay" (fixtures) or
-  "Persisted snapshot" (store); reload to see new events.
+- Limitation: there is no live stream yet. Connection state is "Persisted snapshot"; reload (or the
+  Integrations activity poll) shows new events.

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { CLAIM_STATES, STAGES, type CaseState } from "@/lib/domain";
+import { CLAIM_STATES, PIPELINE_STAGES, STAGES, type CaseState } from "@/lib/domain";
 import { caseStateSchema } from "@/lib/domain";
 import { axeViolations } from "@/test/axe";
 import { ClaimStateBadge, CLAIM_STATE_LABEL } from "./claim-state-badge";
@@ -9,7 +9,7 @@ import { EventStatus } from "./event-status";
 import { SeverityIndicator } from "./severity-indicator";
 import { ConnectionStatus } from "../provenance/connection-status";
 import { FreshnessIndicator } from "../provenance/freshness-indicator";
-import { DataModeBadge } from "../provenance/data-mode-badge";
+import { ConnectSourcesEmpty } from "../states/connect-sources-empty";
 import { StaleDataBanner } from "../states/state-views";
 
 describe("status components never rely on color alone", () => {
@@ -45,24 +45,35 @@ describe("status components never rely on color alone", () => {
     expect(container.textContent?.length).toBeGreaterThan(3);
   });
 
-  it("covers every stage name used by Live Activity", () => {
-    expect(STAGES.length).toBe(12);
+  it("covers every stage name used by Live Activity, and keeps team changes out of the signal pipeline", () => {
+    expect(STAGES.length).toBe(14);
+    expect(PIPELINE_STAGES).toHaveLength(12);
+    expect(PIPELINE_STAGES).not.toContain("access");
+    expect(PIPELINE_STAGES).not.toContain("assistant");
   });
 });
 
 describe("provenance components", () => {
-  it("labels synthetic data", () => {
-    render(<DataModeBadge />);
-    expect(screen.getByText(/synthetic/i)).toBeVisible();
+  it("empty workspaces point managers at real sources, never at sample data", () => {
+    render(<ConnectSourcesEmpty />);
+    expect(screen.getByRole("link", { name: /Connect Gmail or Zoho/ })).toHaveAttribute("href", "/integrations");
+    expect(screen.getByRole("link", { name: /Create an ingest key/ })).toHaveAttribute("href", "/settings#api-keys");
+    expect(screen.queryByText(/synthetic|demo/i)).toBeNull();
+  });
+
+  it("non-managers are told who can connect a source", () => {
+    render(<ConnectSourcesEmpty canManage={false} />);
+    expect(screen.queryByRole("link", { name: /Connect/ })).toBeNull();
+    expect(screen.getByText(/Ask a manager/)).toBeVisible();
   });
 
   it("states staleness in text, not only color", () => {
-    render(<FreshnessIndicator asOf="2026-10-24T04:10:00Z" source="synthetic fixture" stale />);
+    render(<FreshnessIndicator asOf="2026-10-24T04:10:00Z" source="organization data in Postgres" stale />);
     expect(screen.getByText(/Stale/)).toBeVisible();
   });
 
   it("formats timestamps in UTC deterministically", () => {
-    render(<FreshnessIndicator asOf="2026-10-24T04:10:00Z" source="synthetic fixture" />);
+    render(<FreshnessIndicator asOf="2026-10-24T04:10:00Z" source="organization data in Postgres" />);
     expect(screen.getByText("24 Oct 2026 04:10 UTC")).toBeInTheDocument();
   });
 
@@ -81,7 +92,7 @@ describe("provenance components", () => {
         <EventStatus status="failed" />
         <ConnectionStatus state="reconnecting" />
         <StaleDataBanner />
-        <DataModeBadge />
+        <ConnectSourcesEmpty />
       </div>,
     );
     expect(await axeViolations(container)).toEqual([]);

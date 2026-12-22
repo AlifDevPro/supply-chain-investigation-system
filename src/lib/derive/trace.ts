@@ -1,4 +1,4 @@
-import { STAGES, type EventStatus, type EventType, type InvestigationEvent, type Stage } from "@/lib/domain";
+import { PIPELINE_STAGES, type EventStatus, type EventType, type InvestigationEvent, type Stage } from "@/lib/domain";
 import { dedupeEvents, sortEventsOldestFirst } from "./index";
 
 /**
@@ -65,7 +65,7 @@ export function buildTrace(correlationId: string, events: readonly Investigation
   }
 
   let previousLast: string | null = null;
-  const steps: TraceStep[] = STAGES.map((stage): TraceStep => {
+  const steps: TraceStep[] = PIPELINE_STAGES.map((stage): TraceStep => {
     const list = byStage.get(stage);
     if (!list || list.length === 0) return { kind: "missing", stage };
     const first = list[0];

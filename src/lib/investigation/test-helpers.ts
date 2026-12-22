@@ -3,7 +3,7 @@ import type { TriageResult } from "@/lib/domain/processing";
 import { normalizeSignal } from "@/lib/ingestion/normalize";
 import { InMemoryBusinessRecordReader } from "@/lib/store/memory-records";
 import type { CaseSignal } from "./signals";
-import { syntheticBusinessDataset } from "./seed-records";
+import { syntheticBusinessDataset } from "@/test/seed-records";
 
 /** Test-only builders. */
 export const NOW = new Date("2026-10-24T06:00:00.000Z");

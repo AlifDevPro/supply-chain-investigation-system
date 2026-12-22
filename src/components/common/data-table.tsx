@@ -87,9 +87,9 @@ export function DataTable<T>({
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-md border">
+      <div className="overflow-x-auto rounded-xl bg-card shadow-float">
         <Table aria-label={caption}>
-          <TableHeader className="bg-surface-sunken">
+          <TableHeader className="bg-background/60 [&_tr]:border-border/70">
             {table.getHeaderGroups().map((hg) => (
               <TableRow key={hg.id} className="hover:bg-transparent">
                 {hg.headers.map((header) => {
@@ -138,7 +138,7 @@ export function DataTable<T>({
               </TableRow>
             ) : (
               table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id} className={cn(rowHeight, "text-dense")}>
+                <TableRow key={row.id} className={cn(rowHeight, "border-border/60 text-dense hover:bg-primary-subtle/25")}>
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id} className="px-3 py-1.5 align-middle whitespace-normal">
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}

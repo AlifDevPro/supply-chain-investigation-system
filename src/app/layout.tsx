@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { plexMono, plexSans, sourceSerif } from "./fonts";
+import { plexMono, plexSans } from "./fonts";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
@@ -10,7 +10,7 @@ export const metadata: Metadata = {
     template: "%s | Supply Chain Investigation",
   },
   description:
-    "Evidence-driven supply-chain investigation workspace. Phase 1 runs on clearly labeled synthetic data.",
+    "Evidence-driven supply-chain investigation for garment manufacturers: connect your mailbox and ERP, verify claims and resolve disruptions.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -18,7 +18,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${plexSans.variable} ${plexMono.variable} ${sourceSerif.variable}`}
+      className={`${plexSans.variable} ${plexMono.variable}`}
     >
       {/* Browser extensions (e.g. ColorZilla, Grammarly) add attributes to <body> before hydration. */}
       <body suppressHydrationWarning>

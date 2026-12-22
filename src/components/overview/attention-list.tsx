@@ -22,9 +22,12 @@ export function AttentionList({ items }: { items: AttentionItem[] }) {
     );
   }
   return (
-    <ol className="divide-y rounded-md border bg-card">
+    <ol className="space-y-2.5">
       {items.map(({ case: c, reasons }) => (
-        <li key={c.id} className="grid gap-x-4 gap-y-2 p-3 md:grid-cols-[7rem_minmax(0,1fr)_auto] md:items-center">
+        <li
+          key={c.id}
+          className="grid gap-x-5 gap-y-2 rounded-2xl bg-card px-5 py-4 shadow-float transition-shadow hover:shadow-float-lg md:grid-cols-[7rem_minmax(0,1fr)_auto] md:items-center"
+        >
           <SeverityIndicator severity={c.severity} />
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

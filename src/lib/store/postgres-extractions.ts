@@ -1,4 +1,4 @@
-import type { SqlClient, SqlRow } from "@/lib/db/sql";
+import { modeOf, type SqlClient, type SqlRow } from "@/lib/db/sql";
 import type { ExtractionOutcome } from "@/lib/ai/extract";
 import {
   storedComparisonSchema,
@@ -42,7 +42,7 @@ function rowToExtraction(row: SqlRow): StoredExtraction {
     latencyMs: Number(row.latency_ms),
     attempts: Number(row.attempts),
     createdAt: iso(row.created_at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -65,7 +65,7 @@ export class PostgresExtractionRepository implements ExtractionRepository {
              rejected, comparison, input_chars, output_chars, input_tokens, output_tokens, latency_ms, attempts, created_at,
              data_mode)
            values ($1, $2, $3, $4, $5, $6, $7, $8, $9::text::jsonb, $10::text::jsonb, $11::text::jsonb, $12, $13, $14, $15,
-             $16, $17, $18, 'synthetic')
+             $16, $17, $18, 'live')
            returning ${COLUMNS}`,
           [
             tenantId, id, signalId, outcome.provider, outcome.model, outcome.promptVersion, outcome.status, outcome.failure,

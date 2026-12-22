@@ -16,7 +16,7 @@ Code: `src/lib/ai/` (provider interface, mock, Ollama adapter, schema, extractio
 | `mock` | `MockProvider` | Deterministic regular expressions behind the provider interface. **Not a model**; labelled "mock provider (deterministic, not a model)". For development, tests and demos. |
 | `ollama` | `OllamaProvider` | A local Ollama server at `OLLAMA_BASE_URL` with `OLLAMA_MODEL`. |
 
-There is no remote provider. If the configured provider fails, the result is recorded as `unavailable`,
+Extraction has no remote provider (the separate, opt-in Ask AI assistant uses OpenAI; see `docs/ai-assistant.md`). If the configured provider fails, the result is recorded as `unavailable`,
 `timeout` or `invalid_output`. **The app never falls back to another provider**, including the mock.
 
 Ollama setup:

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { fixtureCaseReferenceIndex } from "@/fixtures/case-references";
+import { fixtureCaseReferenceIndex } from "@/test/fixtures/case-references";
 import { InMemorySignalRepository } from "@/lib/store/memory";
 import { UniqueViolationError, type SignalRepository } from "@/lib/store/types";
 import { processSignal, type Clock } from "./pipeline";

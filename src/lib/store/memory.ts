@@ -1,3 +1,6 @@
+import type { AiQueryRow, AiSettingsRow } from "./assistant-types";
+import type { ConnectionRow } from "./connection-types";
+import type { ApiKeyRow, InvitationRow, Organization, OrgOAuthClientRow } from "./organization-types";
 import { randomUUID } from "node:crypto";
 import type { EvidenceItem } from "@/lib/domain";
 import type { InvestigationEvent } from "@/lib/domain/events";
@@ -74,6 +77,13 @@ export class MemoryDb {
   observations: OutcomeObservation[] = [];
   toolCalls: ToolCallRow[] = [];
   connectorRuns: ConnectorRunRow[] = [];
+  organizations = new Map<string, Organization>();
+  apiKeys: ApiKeyRow[] = [];
+  connections: ConnectionRow[] = [];
+  invitations: InvitationRow[] = [];
+  oauthClients: OrgOAuthClientRow[] = [];
+  aiSettings = new Map<string, AiSettingsRow>();
+  aiQueries: AiQueryRow[] = [];
   signalCounter = 9000;
   caseCounter = 3000;
   eventSequence = 0;
@@ -365,7 +375,7 @@ export class InMemoryExtractionRepository implements ExtractionRepository {
         id: `${signalId}-AI${n}`,
         signalId,
         createdAt: event.occurredAt,
-        dataMode: "synthetic",
+        dataMode: "live",
       };
       db.extractions.push(row);
       db.insertEvents(tenantId, [event]);

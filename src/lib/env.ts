@@ -13,18 +13,13 @@ const flag = z
 
 const envSchema = z
   .object({
-    DATA_SOURCE: z.enum(["fixtures", "memory", "database"]).default("fixtures"),
+    /** `database` (default) is the production store. `memory` is a development mode that starts empty and resets on restart. */
+    DATA_SOURCE: z.enum(["memory", "database"]).default("database"),
     DATABASE_URL: z.string().min(1).optional(),
-    INGEST_API_KEY: z.string().min(24, "INGEST_API_KEY must be at least 24 characters").optional(),
-    DEMO_TENANT_ID: z.string().min(1).default("tenant-demo"),
-    ENABLE_SYNTHETIC_SUBMIT: flag,
     /** Shows "Open investigation" / "Re-run investigation". Still requires a signed-in session. */
     ENABLE_OPERATOR_ACTIONS: flag,
     /** HMAC key for the signed session cookie. Required to sign in. Never expose to the browser. */
     SESSION_SECRET: z.string().min(32, "SESSION_SECRET must be at least 32 characters").optional(),
-    DEMO_REVIEWER_PASSWORD: z.string().min(8).optional(),
-    DEMO_PROCUREMENT_PASSWORD: z.string().min(8).optional(),
-    DEMO_MANAGER_PASSWORD: z.string().min(8).optional(),
     /** Optional Google OAuth client. Both must be set together. Never expose the secret to the browser. */
     GOOGLE_CLIENT_ID: z.string().min(10).max(200).optional(),
     GOOGLE_CLIENT_SECRET: z.string().min(10).max(200).optional(),
@@ -36,25 +31,49 @@ const envSchema = z
     OLLAMA_MODEL: z.string().trim().min(1).max(100).optional(),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
     AI_MAX_RETRIES: z.coerce.number().int().min(0).max(2).default(1),
-    /** Bearer key for POST /api/mcp. Separate from ingest. Tenant is always DEMO_TENANT_ID. */
-    MCP_API_KEY: z.string().min(24, "MCP_API_KEY must be at least 24 characters").optional(),
     MCP_TOOL_TIMEOUT_MS: z.coerce.number().int().min(500).max(30_000).default(5_000),
-    MAILBOX_BASE_URL: z.string().url().optional(),
-    MAILBOX_API_KEY: z.string().min(8).optional(),
-    ERP_BASE_URL: z.string().url().optional(),
-    ERP_API_KEY: z.string().min(8).optional(),
-    CARRIER_BASE_URL: z.string().url().optional(),
-    CARRIER_API_KEY: z.string().min(8).optional(),
+    /**
+     * 32-byte key (64 hex characters) that encrypts connector OAuth tokens at rest (AES-256-GCM).
+     * Required to connect Gmail or Zoho. Generate with: openssl rand -hex 32
+     */
+    INTEGRATIONS_ENCRYPTION_KEY: z
+      .string()
+      .regex(/^[0-9a-fA-F]{64}$/, "INTEGRATIONS_ENCRYPTION_KEY must be 64 hexadecimal characters (32 bytes)")
+      .optional(),
+    /** Optional Zoho API Console client (server-based application). Both must be set together. */
+    ZOHO_CLIENT_ID: z.string().min(10).max(200).optional(),
+    ZOHO_CLIENT_SECRET: z.string().min(10).max(200).optional(),
+    /**
+     * Optional OpenAI key for the Ask AI assistant (remote provider). Organizations must still opt in before any of
+     * their data is sent. Never expose to the browser.
+     */
+    OPENAI_API_KEY: z.string().min(20).max(400).regex(/^\S+$/, "OPENAI_API_KEY must not contain spaces").optional(),
+    OPENAI_MODEL: z.string().trim().min(1).max(100).regex(/^[A-Za-z0-9._:-]+$/, "OPENAI_MODEL has unsupported characters").optional(),
+    OPENAI_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(60_000).default(30_000),
   })
   .superRefine((env, ctx) => {
     if (env.DATA_SOURCE === "database" && !env.DATABASE_URL) {
       ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "DATABASE_URL is required when DATA_SOURCE=database" });
+    }
+    if (Boolean(env.ZOHO_CLIENT_ID) !== Boolean(env.ZOHO_CLIENT_SECRET)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["ZOHO_CLIENT_ID"],
+        message: "ZOHO_CLIENT_ID and ZOHO_CLIENT_SECRET must both be set, or both left blank",
+      });
     }
     if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
       ctx.addIssue({
         code: "custom",
         path: ["GOOGLE_CLIENT_ID"],
         message: "GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must both be set, or both left blank",
+      });
+    }
+    if (Boolean(env.OPENAI_API_KEY) !== Boolean(env.OPENAI_MODEL)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["OPENAI_API_KEY"],
+        message: "OPENAI_API_KEY and OPENAI_MODEL must both be set, or both left blank",
       });
     }
     if (env.AI_PROVIDER === "ollama") {
@@ -69,36 +88,6 @@ const envSchema = z
         });
       }
     }
-    const connectors: Array<{ url?: string; key?: string; urlPath: string; keyPath: string }> = [
-      { url: env.MAILBOX_BASE_URL, key: env.MAILBOX_API_KEY, urlPath: "MAILBOX_BASE_URL", keyPath: "MAILBOX_API_KEY" },
-      { url: env.ERP_BASE_URL, key: env.ERP_API_KEY, urlPath: "ERP_BASE_URL", keyPath: "ERP_API_KEY" },
-      { url: env.CARRIER_BASE_URL, key: env.CARRIER_API_KEY, urlPath: "CARRIER_BASE_URL", keyPath: "CARRIER_API_KEY" },
-    ];
-    for (const c of connectors) {
-      if (Boolean(c.url) !== Boolean(c.key)) {
-        ctx.addIssue({
-          code: "custom",
-          path: [c.urlPath],
-          message: `${c.urlPath} and ${c.keyPath} must both be set, or both left blank`,
-        });
-      }
-      if (c.url) {
-        try {
-          const parsed = new URL(c.url);
-          const https = parsed.protocol === "https:";
-          const httpLoopback = parsed.protocol === "http:" && isLoopbackUrl(c.url);
-          if (!https && !httpLoopback) {
-            ctx.addIssue({
-              code: "custom",
-              path: [c.urlPath],
-              message: `${c.urlPath} must be https://, or http:// on loopback for the local mock source server`,
-            });
-          }
-        } catch {
-          /* zod url already failed */
-        }
-      }
-    }
   });
 
 export type AppEnv = z.infer<typeof envSchema>;
@@ -108,12 +97,12 @@ export class EnvError extends Error {}
 /** Parses an env object. Messages name the variable but never echo its value. */
 export function parseEnv(source: Record<string, string | undefined>): AppEnv {
   const blank = (v: string | undefined) => (v === undefined || v.trim() === "" ? undefined : v);
+  if (blank(source.DATA_SOURCE) === "fixtures") {
+    throw new EnvError("DATA_SOURCE=fixtures was removed. Use DATA_SOURCE=database (or memory for local development).");
+  }
   const result = envSchema.safeParse({
     DATA_SOURCE: blank(source.DATA_SOURCE),
     DATABASE_URL: blank(source.DATABASE_URL),
-    INGEST_API_KEY: blank(source.INGEST_API_KEY),
-    DEMO_TENANT_ID: blank(source.DEMO_TENANT_ID),
-    ENABLE_SYNTHETIC_SUBMIT: blank(source.ENABLE_SYNTHETIC_SUBMIT),
     ENABLE_OPERATOR_ACTIONS: blank(source.ENABLE_OPERATOR_ACTIONS),
     DATABASE_POOL_MAX: blank(source.DATABASE_POOL_MAX),
     AI_PROVIDER: blank(source.AI_PROVIDER),
@@ -122,19 +111,15 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     AI_TIMEOUT_MS: blank(source.AI_TIMEOUT_MS),
     AI_MAX_RETRIES: blank(source.AI_MAX_RETRIES),
     SESSION_SECRET: blank(source.SESSION_SECRET),
-    DEMO_REVIEWER_PASSWORD: blank(source.DEMO_REVIEWER_PASSWORD),
-    DEMO_PROCUREMENT_PASSWORD: blank(source.DEMO_PROCUREMENT_PASSWORD),
-    DEMO_MANAGER_PASSWORD: blank(source.DEMO_MANAGER_PASSWORD),
     GOOGLE_CLIENT_ID: blank(source.GOOGLE_CLIENT_ID),
     GOOGLE_CLIENT_SECRET: blank(source.GOOGLE_CLIENT_SECRET),
-    MCP_API_KEY: blank(source.MCP_API_KEY),
     MCP_TOOL_TIMEOUT_MS: blank(source.MCP_TOOL_TIMEOUT_MS),
-    MAILBOX_BASE_URL: blank(source.MAILBOX_BASE_URL),
-    MAILBOX_API_KEY: blank(source.MAILBOX_API_KEY),
-    ERP_BASE_URL: blank(source.ERP_BASE_URL),
-    ERP_API_KEY: blank(source.ERP_API_KEY),
-    CARRIER_BASE_URL: blank(source.CARRIER_BASE_URL),
-    CARRIER_API_KEY: blank(source.CARRIER_API_KEY),
+    INTEGRATIONS_ENCRYPTION_KEY: blank(source.INTEGRATIONS_ENCRYPTION_KEY),
+    ZOHO_CLIENT_ID: blank(source.ZOHO_CLIENT_ID),
+    ZOHO_CLIENT_SECRET: blank(source.ZOHO_CLIENT_SECRET),
+    OPENAI_API_KEY: blank(source.OPENAI_API_KEY),
+    OPENAI_MODEL: blank(source.OPENAI_MODEL),
+    OPENAI_TIMEOUT_MS: blank(source.OPENAI_TIMEOUT_MS),
   });
   if (!result.success) {
     const problems = result.error.issues.map((i) => `${i.path.join(".") || "env"}: ${i.message}`);

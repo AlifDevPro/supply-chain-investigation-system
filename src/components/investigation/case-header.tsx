@@ -18,7 +18,7 @@ export function CaseHeader({
 }) {
   const deficit = c.shortage?.quantity ?? null;
   return (
-    <header className="rounded-md border bg-card">
+    <header className="rounded-2xl bg-card shadow-float">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4 p-4">
         <div className="min-w-0 flex-1 basis-96 space-y-2">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
@@ -37,7 +37,7 @@ export function CaseHeader({
         </div>
 
         <div className="w-full shrink-0 space-y-3 sm:w-64">
-          <div className="rounded-md border bg-surface-sunken p-3" aria-label="Impact summary" role="group">
+          <div className="rounded-xl bg-muted/70 p-3.5" aria-label="Impact summary" role="group">
             <div className="text-xs font-medium text-muted-foreground">Impact</div>
             <div className="mt-1 font-mono text-kpi leading-none tabular-nums">
               {c.shortage ? (deficit === null ? "Not calculable" : `${formatQuantity(deficit, c.shortage.unit)}`) : c.impactLabel}

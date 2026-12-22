@@ -5,7 +5,7 @@ import { toInvestigationDetail } from "@/lib/data/cases";
 import { MockProvider } from "@/lib/ai/mock";
 import type { AiPanelData } from "@/lib/ai/view";
 import type { InvestigationDetail } from "@/lib/domain";
-import { seedSyntheticSignals } from "@/lib/ingestion/seed";
+import { seedSyntheticSignals } from "@/test/seed-signals";
 import { axeViolations } from "@/test/axe";
 import { depsOf, memoryRuntime } from "@/test/memory-runtime";
 import { CaseWorkspace } from "./case-workspace";

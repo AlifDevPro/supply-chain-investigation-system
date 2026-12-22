@@ -69,14 +69,14 @@ export function analyzeCase(input: AnalysisInput): Analysis {
 
   const addEvidence = (e: Omit<EvidenceItem, "id" | "caseId" | "dataMode" | "observedAt"> & { observedAt?: string }): string => {
     const id = `${runId}-E${evidence.length + 1}`;
-    evidence.push({ ...e, id, caseId, observedAt: e.observedAt ?? nowIso, excerpt: clip(e.excerpt), dataMode: "synthetic" });
+    evidence.push({ ...e, id, caseId, observedAt: e.observedAt ?? nowIso, excerpt: clip(e.excerpt), dataMode: "live" });
     return id;
   };
   const addClaim = (statement: string, state: ClaimState, basis: string, evidenceIds: string[]) => {
-    claims.push({ id: `${runId}-C${claims.length + 1}`, caseId, statement, state, basis, evidenceIds, dataMode: "synthetic" });
+    claims.push({ id: `${runId}-C${claims.length + 1}`, caseId, statement, state, basis, evidenceIds, dataMode: "live" });
   };
   const addUnknown = (description: string, whyItMatters: string, suggestedRetrieval: string) => {
-    unknowns.push({ id: `${runId}-U${unknowns.length + 1}`, caseId, description, whyItMatters, suggestedRetrieval, dataMode: "synthetic" });
+    unknowns.push({ id: `${runId}-U${unknowns.length + 1}`, caseId, description, whyItMatters, suggestedRetrieval, dataMode: "live" });
   };
   const addConflict = (description: string, sides: Conflict["sides"]) => {
     // Every side must point at real evidence; a side without one is never given a made-up reference.
@@ -85,7 +85,7 @@ export function analyzeCase(input: AnalysisInput): Analysis {
       addUnknown(description, "The disagreement could not be tied to evidence on both sides.", "Retrieve the records on both sides.");
       return;
     }
-    conflicts.push({ id: `${runId}-X${conflicts.length + 1}`, caseId, description, sides: grounded, dataMode: "synthetic" });
+    conflicts.push({ id: `${runId}-X${conflicts.length + 1}`, caseId, description, sides: grounded, dataMode: "live" });
   };
   const recordEvidence = (
     meta: RecordMeta,

@@ -1,15 +1,18 @@
-# MCP and HTTPS source integrations (Phase 6)
+# MCP tools and source integrations
 
-ADR: `docs/adr/0005-mcp-and-https-adapters.md`.
+ADR: `docs/adr/0005-mcp-and-https-adapters.md`. Connected sources (Gmail, Zoho Inventory) are documented in
+[integrations-oauth.md](integrations-oauth.md).
 
 ## MCP server
 
-Read-only tools wrap `BusinessRecordReader`. Tenant is always `DEMO_TENANT_ID` from server env—never a tool argument.
+Read-only tools wrap `BusinessRecordReader`. The organization comes from the credential, never from a tool
+argument: over HTTP it is the organization that owns the MCP key; over stdio it is the `--tenant` argument
+given by whoever runs the process on the server.
 
 | Transport | How |
 | --- | --- |
-| Stdio | `npm run mcp` (Cursor / MCP Inspector). Inherits process env; not exposed to the browser. |
-| HTTP | `POST /api/mcp` (also GET/DELETE for Streamable HTTP). `Authorization: Bearer MCP_API_KEY`. |
+| Stdio | `npm run mcp -- --tenant <organization-id>` (Cursor / MCP Inspector). Inherits process env; not exposed to the browser. |
+| HTTP | `POST /api/mcp` (also GET/DELETE for Streamable HTTP). `Authorization: Bearer <organization MCP key>`, created by a manager under Settings > API keys. |
 
 | Tool | Reader method |
 | --- | --- |
@@ -32,47 +35,27 @@ Every call appends `tool_calls` and `tool.called` / `tool.completed` / `tool.fai
   "mcpServers": {
     "supply-chain-investigation": {
       "command": "npm",
-      "args": ["run", "mcp"],
-      "env": {
-        "DATA_SOURCE": "memory",
-        "DEMO_TENANT_ID": "tenant-demo"
-      }
+      "args": ["run", "mcp", "--", "--tenant", "<organization-id>"]
     }
   }
 }
 ```
 
-For HTTP: point the client at `http://localhost:3000/api/mcp` with header `Authorization: Bearer <MCP_API_KEY>`.
+For HTTP: point the client at `http://localhost:3000/api/mcp` with header `Authorization: Bearer <organization MCP key>`.
 
-## HTTPS adapters
+## Source connectors
 
-| Connector | Version | Env |
-| --- | --- | --- |
-| mailbox | `mailbox.v1` | `MAILBOX_BASE_URL`, `MAILBOX_API_KEY` |
-| erp_po | `erp_po.v1` | `ERP_BASE_URL`, `ERP_API_KEY` |
-| carrier | `carrier.v1` | `CARRIER_BASE_URL`, `CARRIER_API_KEY` |
+The earlier generic HTTPS adapters (`mailbox.v1`, `erp_po.v1`, `carrier.v1`, configured by shared
+`*_BASE_URL` / `*_API_KEY` variables) and the local mock source server were removed. Each organization now
+connects its own Gmail mailbox or Zoho Inventory account through OAuth; tokens are stored encrypted per
+connection. See [integrations-oauth.md](integrations-oauth.md).
 
-Unset pair → UI shows **not configured**. Never "connected" or "healthy" without a recorded poll.
-
-Fetch rules: HTTPS (or loopback HTTP for the mock), bearer key, `redirect: "error"`, body cap 16 KiB, timeout, no credential logging. Response must validate as `signalInputSchema` envelope or a health snapshot.
-
-Poll: Integrations "Run connector now" (signed-in reviewer+) or `npm run integrations:poll`.
-
-## Mock source server
-
-```bash
-npm run mock:sources
-# then in .env.local:
-# MAILBOX_BASE_URL=http://127.0.0.1:3099
-# MAILBOX_API_KEY=mock-source-key-demo-only
-# (same pattern for ERP_ / CARRIER_)
-```
-
-Serves synthetic JSON on `/mailbox/messages`, `/erp/purchase-orders`, `/carrier/shipments`. `dataMode` remains `synthetic`.
+Other systems can still push signals to `POST /api/signals` with an organization ingest key
+(`docs/signal-ingestion.md`).
 
 ## Visualization
 
-- Integrations: connector cards, MCP catalog, activity feed with 5s poll of persisted rows.
+- Integrations: provider catalog, connected sources with recorded sync results, activity feed with a 10s poll of persisted rows.
 - Live Activity: `?filter=integration` shows stage `integration` events only.
 
 No timer-based fake progress percentages.

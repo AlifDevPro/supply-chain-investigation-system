@@ -26,7 +26,7 @@ export function ReviewDecisionButtons({
       ? "Acknowledge, request more evidence, or dismiss. The server checks your role."
       : "Your role cannot record a review decision.";
   return (
-    <div className="space-y-2 rounded-md border bg-card p-3">
+    <div className="space-y-2 rounded-xl bg-muted/70 p-3.5">
       <p className="text-dense font-medium">
         {item.kind === "case" ? "Case" : "Held signal"} {item.id}
       </p>

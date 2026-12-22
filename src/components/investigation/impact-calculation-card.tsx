@@ -85,7 +85,7 @@ export function InputsTable({ inputs, onOpenEvidence }: { inputs: ImpactCalculat
   return (
     <div>
         <h3 className="mb-1 text-xs font-medium text-muted-foreground">Inputs</h3>
-        <div className="overflow-x-auto rounded-md border">
+        <div className="overflow-x-auto rounded-xl border border-border/70">
           <table className="w-full min-w-[30rem] text-dense">
             <caption className="sr-only">Calculation inputs and their verification state</caption>
             <thead className="bg-surface-sunken text-left text-xs text-muted-foreground">

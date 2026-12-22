@@ -1,18 +1,17 @@
 import type { Metadata } from "next";
 import { ExploreFrame } from "@/components/common/explore-frame";
 import { ReviewQueueTable } from "@/components/review/review-queue-table";
-import { getOperatorAvailability, parseScenario } from "@/lib/data";
+import { getOperatorAvailability } from "@/lib/data";
 import { getReviewQueueData } from "@/lib/data/pages";
 import { settle } from "@/lib/data/settle";
-import { requireSession } from "@/lib/auth/session";
+import { requireMember } from "@/lib/runtime";
 
 export const metadata: Metadata = { title: "Review Queue" };
 
 const DESCRIPTION = "Held signals without a case, and cases waiting for a human decision. Review decisions are recorded against the signed-in role.";
 
-export default async function ReviewPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const scenario = parseScenario((await searchParams).scenario);
-  const result = await settle(getReviewQueueData(scenario));
+export default async function ReviewPage() {
+  const result = await settle(getReviewQueueData());
   if (!result.ok) {
     return <ExploreFrame title="Review Queue" description={DESCRIPTION} error={result.error} what="the review queue" />;
   }
@@ -29,7 +28,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
       <ReviewQueueTable
         items={result.data.items}
         operator={getOperatorAvailability()}
-        role={(await requireSession()).role}
+        role={(await requireMember()).role}
         persisted={result.data.persisted}
       />
     </ExploreFrame>

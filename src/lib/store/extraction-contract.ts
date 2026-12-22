@@ -71,7 +71,7 @@ export function describeExtractionContract(name: string, factory: () => Promise<
         rejected: [{ field: "delayDays", code: "value_not_in_quote" }],
         comparison: [{ field: "purchaseOrder", result: "agrees" }],
         createdAt: "2026-10-24T09:11:00.000Z",
-        dataMode: "synthetic",
+        dataMode: "live",
       });
       expect((await h.extractions.listExtractions(TENANT_A, { limit: 10 })).map((x) => x.id)).toEqual(["SIG-1-AI2", "SIG-1-AI1"]);
       const events = await h.signals.listEvents(TENANT_A, { limit: 10, correlationId: "corr-SIG-1" });

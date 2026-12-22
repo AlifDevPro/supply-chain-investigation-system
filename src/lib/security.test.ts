@@ -25,21 +25,16 @@ describe("secrets and server-only boundaries", () => {
 
   it(".env.example holds no real values", () => {
     const text = read(path.join(ROOT, ".env.example"));
-    expect(text).toMatch(/^DATABASE_URL=$/m);
-    expect(text).toMatch(/^INGEST_API_KEY=$/m);
-    expect(text).toMatch(/^SESSION_SECRET=$/m);
-    expect(text).toMatch(/^DEMO_REVIEWER_PASSWORD=$/m);
-    expect(text).toMatch(/^DEMO_PROCUREMENT_PASSWORD=$/m);
-    expect(text).toMatch(/^DEMO_MANAGER_PASSWORD=$/m);
-    expect(text).toMatch(/^GOOGLE_CLIENT_ID=$/m);
-    expect(text).toMatch(/^GOOGLE_CLIENT_SECRET=$/m);
-    expect(text).toMatch(/^MCP_API_KEY=$/m);
-    expect(text).toMatch(/^MAILBOX_BASE_URL=$/m);
-    expect(text).toMatch(/^MAILBOX_API_KEY=$/m);
-    expect(text).toMatch(/^ERP_BASE_URL=$/m);
-    expect(text).toMatch(/^ERP_API_KEY=$/m);
-    expect(text).toMatch(/^CARRIER_BASE_URL=$/m);
-    expect(text).toMatch(/^CARRIER_API_KEY=$/m);
+    for (const secret of ["DATABASE_URL", "SESSION_SECRET", "INTEGRATIONS_ENCRYPTION_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ZOHO_CLIENT_ID", "ZOHO_CLIENT_SECRET"]) {
+      expect(text, secret).toMatch(new RegExp(`^${secret}=$`, "m"));
+    }
+    for (const password of ["DEMO_REVIEWER_PASSWORD", "DEMO_PROCUREMENT_PASSWORD", "DEMO_MANAGER_PASSWORD"]) {
+      expect(text, password).toMatch(new RegExp(`^# ${password}=$`, "m"));
+    }
+    // Shared server-wide keys were replaced by per-organization keys and OAuth connections.
+    expect(text).not.toMatch(/^(INGEST_API_KEY|MCP_API_KEY|DEMO_TENANT_ID|MAILBOX_API_KEY|ERP_API_KEY|CARRIER_API_KEY)=/m);
+    const assigned = text.split("\n").filter((l) => /^[A-Z_]+=.+/.test(l));
+    expect(assigned.map((l) => l.split("=")[0])).toEqual(["DATA_SOURCE", "ENABLE_OPERATOR_ACTIONS", "AI_PROVIDER"]);
     expect(text).not.toMatch(/postgres(ql)?:\/\//);
   });
 
@@ -78,9 +73,9 @@ describe("secrets and server-only boundaries", () => {
       "lib/store/postgres-catalog.ts": /^(LIMIT)$/,
       "lib/store/postgres-governance.ts": /^(?!)$/,
       "lib/store/postgres-integrations.ts": /^(?!)$/,
-      // `where` is one of two hard-coded column names; table specs are literals in the same file.
+      // `where` is one of two hard-coded column names; table specs and the provenance column lists are literals in the same file.
       "lib/store/postgres-records.ts":
-        /^(LIMIT|where|spec\.table|names\.join\(", "\)|spec\.keys\.join\(", "\)|conflict|names\.map\(\(n\) => `x\.|spec\.columns\.map\(\(\[n, t\]\) => `|values\.map\(\(n\) => `|n|t|String\(.*\))$/,
+        /^(LIMIT|where|extraCols|extraVals|spec\.table|names\.join\(", "\)|spec\.keys\.join\(", "\)|conflict|names\.map\(\(n\) => `x\.|spec\.columns\.map\(\(\[n, t\]\) => `|values\.map\(\(n\) => `|n|t|String\(.*\))$/,
     };
     for (const [file, pattern] of Object.entries(allowed)) {
       const text = read(path.join(SRC, file));
@@ -89,6 +84,8 @@ describe("secrets and server-only boundaries", () => {
       const interpolations = templates.flatMap((t) => [...t.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1]!.trim()));
       expect(interpolations.filter((i) => !pattern.test(i)), file).toEqual([]);
     }
+    // The assistant store has no template SQL at all: every statement is a plain string with $n parameters.
+    expect(read(path.join(SRC, "lib/store/postgres-assistant.ts"))).not.toMatch(/\$\{/);
     // Callers of the generic helpers pass only literal column names.
     const records = read(path.join(SRC, "lib/store/postgres-records.ts"));
     expect([...records.matchAll(/this\.(?:balances|shipments)\(tenantId, ("[^"]*")/g)].map((m) => m[1])).toEqual([

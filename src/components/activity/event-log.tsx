@@ -259,7 +259,7 @@ export function EventLog({
       </div>
 
       {pending > 0 ? (
-        <p role="status" className="rounded-md border border-dashed border-border-strong bg-surface-sunken px-3 py-2 text-dense">
+        <p role="status" className="rounded-xl border border-dashed border-border-strong bg-muted/70 px-3 py-2 text-dense">
           {pending} new {pending === 1 ? "event is" : "events are"} held while updates are paused.
         </p>
       ) : null}

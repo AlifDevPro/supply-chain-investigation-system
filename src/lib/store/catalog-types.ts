@@ -1,4 +1,4 @@
-import type { BusinessDataset } from "@/lib/investigation/seed-records";
+import type { BusinessDataset } from "@/lib/store/business-dataset";
 
 /** Rows read per business-record table for browsing views. More rows set `truncated`. */
 export const CATALOG_ROW_LIMIT = 500;
@@ -46,7 +46,8 @@ export const INSPECTED_TABLES = [
   "inventory_reservations", "shipments", "cases", "case_signals", "investigation_runs", "evidence_items",
   "claims", "unknowns", "conflicts", "impact_calculations", "ai_extractions",
   "users", "review_decisions", "proposed_actions", "action_approvals", "action_executions", "outcome_observations",
-  "tool_calls", "connector_runs",
+  "tool_calls", "connector_runs", "api_keys", "integration_connections", "invitations", "organization_oauth_clients",
+  "organization_ai_settings", "ai_queries",
 ] as const;
 
 export const emptyCatalog = (): CatalogSnapshot => ({

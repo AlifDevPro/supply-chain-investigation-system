@@ -1,196 +1,135 @@
 "use client";
 
-import { useEffect, useState, useTransition, useActionState } from "react";
-import { useFormStatus } from "react-dom";
+import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
+import { Cable, KeyRound, Webhook } from "lucide-react";
+import { fetchIntegrationActivity, type IntegrationActivitySnapshot } from "@/app/(workspace)/integrations/actions";
 import { Panel } from "@/components/common/panel";
 import { Chip } from "@/components/status/chip";
-import {
-  fetchIntegrationActivity,
-  mcpSmokeCall,
-  runConnectorNow,
-  type IntegrationActionState,
-  type IntegrationActivitySnapshot,
-} from "@/app/(workspace)/integrations/actions";
-import type { IntegrationsViewData } from "@/components/integrations/types";
 import { formatDateTime } from "@/lib/format";
+import { providerById } from "@/lib/integrations/providers/registry";
 import { cn } from "@/lib/utils";
+import type { IntegrationsViewData } from "./types";
 
-const IDLE: IntegrationActionState = { status: "idle" };
+const POLL_MS = 10_000;
 
-function SubmitButton({ label, disabled, reason }: { label: string; disabled?: boolean; reason?: string | null }) {
-  const { pending } = useFormStatus();
-  return (
-    <button
-      type="submit"
-      disabled={disabled || pending}
-      title={disabled ? reason ?? undefined : undefined}
-      className="rounded-md border border-border bg-card px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-    >
-      {pending ? "Working…" : label}
-    </button>
-  );
+const EVENT_TEXT: Record<string, string> = {
+  "connector.connected": "Source connected",
+  "connector.disconnected": "Source disconnected",
+  "connector.poll_started": "Sync started",
+  "connector.poll_completed": "Sync completed",
+  "connector.poll_failed": "Sync failed",
+};
+
+function sourceName(metadata: Record<string, string | number | boolean>): string | null {
+  const id = metadata.connector;
+  return typeof id === "string" ? (providerById(id)?.name ?? id) : typeof metadata.tool === "string" ? metadata.tool : null;
 }
 
-function ActionMessage({ state }: { state: IntegrationActionState }) {
-  if (state.status === "idle") return null;
-  return (
-    <p className={cn("mt-2 text-dense", state.status === "error" ? "text-destructive" : "text-muted-foreground")} role="status">
-      {state.message}
-    </p>
-  );
-}
-
-export function IntegrationActivity({ initial }: { initial: IntegrationsViewData }) {
+/** Persisted integration events, polled. Nothing here is animated progress. */
+export function IntegrationActivity({ data }: { data: IntegrationsViewData }) {
   const [snapshot, setSnapshot] = useState<IntegrationActivitySnapshot | null>(null);
-  const [pollError, setPollError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
-  const [connectorState, connectorAction] = useActionState(runConnectorNow, IDLE);
-  const [smokeState, smokeAction] = useActionState(mcpSmokeCall, IDLE);
 
   useEffect(() => {
     let cancelled = false;
-    const tick = () => {
+    const tick = () =>
       startTransition(async () => {
         const next = await fetchIntegrationActivity();
         if (cancelled) return;
-        if ("error" in next) {
-          setPollError(next.error);
-          return;
+        if ("error" in next) setError(next.error);
+        else {
+          setError(null);
+          setSnapshot(next);
         }
-        setPollError(null);
-        setSnapshot(next);
       });
-    };
     tick();
-    const id = setInterval(tick, 5_000);
+    const id = setInterval(tick, POLL_MS);
     return () => {
       cancelled = true;
       clearInterval(id);
     };
   }, []);
 
-  const tools = snapshot?.tools ?? initial.mcp.tools;
-  const calls = snapshot?.toolCalls ?? null;
-  const runs = snapshot?.connectorRuns ?? [];
   const events = snapshot?.events ?? [];
-  const mcpConfigured = snapshot?.mcpConfigured ?? initial.mcp.keyConfigured;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Panel title="Connectors" description="Configured only when server env is set. Health is never claimed without a recorded poll.">
-        <ul className="space-y-3" aria-label="Source connectors">
-          {initial.connectors.map((c) => {
-            const live = runs.find((r) => r.connectorId === c.id);
-            const last = live
-              ? {
-                  status: live.status,
-                  at: live.at,
-                  signalsIngested: live.signalsIngested,
-                  errorClass: live.errorClass,
-                  httpStatusClass: live.httpStatusClass,
-                }
-              : c.lastRun;
-            return (
-              <li key={c.id} className="rounded-md border border-border p-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">{c.label}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{c.version}</p>
-                  </div>
-                  <Chip className={c.configured ? "border-border text-foreground" : "text-muted-foreground"}>
-                    {c.configured ? "configured" : "not configured"}
-                  </Chip>
-                </div>
-                <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-dense">
-                  <dt className="text-muted-foreground">Last run</dt>
-                  <dd className="font-mono text-xs">
-                    {last ? `${last.status} · ${formatDateTime(last.at)}` : "none recorded"}
-                  </dd>
-                  {last ? (
-                    <>
-                      <dt className="text-muted-foreground">Signals ingested</dt>
-                      <dd className="font-mono text-xs">{last.signalsIngested}</dd>
-                      <dt className="text-muted-foreground">HTTP class</dt>
-                      <dd className="font-mono text-xs">{last.httpStatusClass ?? "—"}</dd>
-                      <dt className="text-muted-foreground">Error class</dt>
-                      <dd className="font-mono text-xs">{last.errorClass ?? "—"}</dd>
-                    </>
-                  ) : null}
-                </dl>
-                <form action={connectorAction} className="mt-2">
-                  <input type="hidden" name="connectorId" value={c.id} />
-                  <SubmitButton
-                    label="Run connector now"
-                    disabled={!initial.canOperate || !c.configured}
-                    reason={!c.configured ? "Connector is not configured." : initial.operateReason}
-                  />
-                </form>
-              </li>
-            );
-          })}
-        </ul>
-        <ActionMessage state={connectorState} />
-      </Panel>
-
-      <Panel title="MCP" description="Read-only tools over stdio or authenticated HTTP. Tenant is always the server DEMO_TENANT_ID.">
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-dense">
-          <dt className="text-muted-foreground">MCP_API_KEY</dt>
-          <dd>{mcpConfigured ? "configured" : "not configured"}</dd>
-          <dt className="text-muted-foreground">HTTP</dt>
-          <dd className="font-mono text-xs">POST /api/mcp</dd>
-          <dt className="text-muted-foreground">Stdio</dt>
-          <dd className="font-mono text-xs">npm run mcp</dd>
-        </dl>
-        <ul className="mt-3 space-y-1" aria-label="MCP tool catalog">
-          {tools.length === 0 ? (
-            <li className="text-dense text-text-tertiary">No tools registered.</li>
-          ) : (
-            tools.map((t) => (
-              <li key={t.name} className="text-dense">
-                <span className="font-mono text-xs">{t.name}</span>
-                <span className="text-muted-foreground"> — {t.description}</span>
-              </li>
-            ))
-          )}
-        </ul>
-        <form action={smokeAction} className="mt-3">
-          <SubmitButton label="MCP smoke call" disabled={!initial.canOperate} reason={initial.operateReason} />
-        </form>
-        <ActionMessage state={smokeState} />
-      </Panel>
-
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <Panel
-        title="Integration activity"
-        description="Persisted tool and connector events. Refreshes every 5 seconds. No fabricated progress."
-        className="lg:col-span-2"
+        title="Activity"
+        description={`Recorded connection and sync events. Refreshes every ${POLL_MS / 1000} seconds.`}
+        icon={Cable}
+        actions={snapshot ? <span className="font-mono text-xs text-muted-foreground">{formatDateTime(snapshot.asOf)}</span> : null}
       >
-        {pollError ? <p className="mb-2 text-dense text-destructive">{pollError}</p> : null}
-        {events.length === 0 && (!calls || calls.length === 0) && initial.mcp.recentCalls.length === 0 ? (
-          <p className="text-dense text-text-tertiary">No integration events recorded yet.</p>
+        {error ? (
+          <p role="alert" className="mb-2 text-dense text-destructive">
+            {error}
+          </p>
+        ) : null}
+        {!snapshot && !error ? (
+          <p className="text-dense text-text-tertiary">Loading recorded events…</p>
+        ) : events.length === 0 ? (
+          <p className="text-dense text-text-tertiary">No events yet</p>
         ) : (
-          <ul className="space-y-2" aria-label="Recent integration activity">
-            {events.slice(0, 15).map((e) => (
-              <li key={e.id} className="flex flex-wrap items-center gap-2 text-dense">
-                <Chip className={e.status === "failed" ? "border-destructive/40 text-destructive" : undefined}>{e.type}</Chip>
-                <span className="font-mono text-xs text-muted-foreground">{formatDateTime(e.occurredAt)}</span>
-                <span className="font-mono text-xs">{e.correlationId}</span>
-                {typeof e.metadata.tool === "string" ? <span>{e.metadata.tool}</span> : null}
-                {typeof e.metadata.connector === "string" ? <span>{e.metadata.connector}</span> : null}
+          <ol className="relative space-y-3 border-l border-border pl-4" aria-label="Recent integration events">
+            {events.slice(0, 12).map((e) => (
+              <li key={e.id} className="relative flex flex-wrap items-center gap-x-2 gap-y-1 text-dense">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute top-1.5 -left-[1.3rem] size-2.5 rounded-full border-2 border-card",
+                    e.status === "failed" ? "bg-status-conflicted" : "bg-primary",
+                  )}
+                />
+                <Chip className={cn(e.status === "failed" && "bg-status-conflicted-bg text-status-conflicted")}>{EVENT_TEXT[e.type] ?? e.type}</Chip>
+                <span className="font-medium">{sourceName(e.metadata) ?? "—"}</span>
+                {typeof e.metadata.signalsIngested === "number" ? (
+                  <span className="num font-mono text-xs text-muted-foreground">+{e.metadata.signalsIngested}</span>
+                ) : null}
+                {e.errorClass ? <span className="font-mono text-xs text-destructive">{e.errorClass}</span> : null}
+                <time dateTime={e.occurredAt} className="ml-auto font-mono text-xs text-muted-foreground">
+                  {formatDateTime(e.occurredAt)}
+                </time>
               </li>
             ))}
-            {events.length === 0
-              ? (calls ?? initial.mcp.recentCalls).slice(0, 10).map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center gap-2 text-dense">
-                    <Chip>{"toolName" in c ? c.toolName : (c as { toolName: string }).toolName}</Chip>
-                    <span className="font-mono text-xs">{c.status}</span>
-                    <span className="font-mono text-xs text-muted-foreground">{formatDateTime(c.at)}</span>
-                  </li>
-                ))
-              : null}
-          </ul>
+          </ol>
         )}
-        {snapshot?.asOf ? (
-          <p className="mt-3 font-mono text-xs text-muted-foreground">Polled {formatDateTime(snapshot.asOf)}</p>
+      </Panel>
+
+      <Panel title="API access" description="For systems that push signals (ingest API) or query records (read-only MCP tools)." icon={Webhook}>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-dense">
+          <dt className="text-muted-foreground">Ingest API</dt>
+          <dd>
+            <span className="font-mono text-xs">POST /api/signals</span>
+            <span className="block text-xs text-muted-foreground">{data.ingest.activeKeys} active key(s)</span>
+          </dd>
+          <dt className="text-muted-foreground">MCP tools</dt>
+          <dd>
+            <span className="font-mono text-xs">POST /api/mcp</span>
+            <span className="block text-xs text-muted-foreground">
+              {data.mcp.activeKeys} active key(s) · {data.mcp.tools.length} tools
+            </span>
+          </dd>
+        </dl>
+        {data.ingest.bySystem.length > 0 ? (
+          <>
+            <h3 className="mt-4 text-dense font-semibold">Signals by source system</h3>
+            <ul className="mt-1.5 space-y-1" aria-label="Signals by source system">
+              {data.ingest.bySystem.slice(0, 6).map((s) => (
+                <li key={s.system} className="flex justify-between gap-3 text-dense">
+                  <span className="truncate">{providerById(s.system)?.name ?? s.system}</span>
+                  <span className="num font-mono text-xs text-muted-foreground">{s.count}</span>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {data.canManage ? (
+          <Link href="/settings?tab=api-keys" className="mt-4 inline-flex items-center gap-1.5 text-dense font-medium text-foreground underline-offset-4 hover:underline">
+            <KeyRound className="size-3.5" aria-hidden="true" />
+            Manage API keys
+          </Link>
         ) : null}
       </Panel>
     </div>

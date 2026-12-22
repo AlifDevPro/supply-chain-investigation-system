@@ -31,6 +31,7 @@ function run(tenantId: string, id: string, overrides: Partial<ConnectorRunRow> =
     tenantId,
     id,
     connectorId: "mailbox",
+    connectionId: null,
     status: "completed",
     httpStatusClass: "2xx",
     signalsIngested: 1,
@@ -58,6 +59,11 @@ export function describeIntegrationContract(name: string, factory: () => Promise
       expect((await h.integrations.listConnectorRuns(TENANT_A, { limit: 10 })).map((r) => r.id)).toEqual(["RUN-A"]);
       expect((await h.integrations.latestConnectorRun(TENANT_A, "mailbox"))?.id).toBe("RUN-A");
       expect(await h.integrations.latestConnectorRun(TENANT_A, "carrier")).toBeNull();
+      await h.integrations.insertConnectorRun(
+        run(TENANT_A, "RUN-G", { connectorId: "gmail", connectionId: "CONN-1", at: "2026-10-24T09:05:00.000Z" }),
+      );
+      expect((await h.integrations.listConnectorRuns(TENANT_A, { limit: 10, connectionId: "CONN-1" })).map((r) => r.id)).toEqual(["RUN-G"]);
+      expect(await h.integrations.listConnectorRuns(TENANT_B, { limit: 10, connectionId: "CONN-1" })).toEqual([]);
       await h.close?.();
     });
 

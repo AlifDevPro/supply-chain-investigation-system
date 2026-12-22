@@ -12,8 +12,10 @@ export async function GET(request: Request) {
   if (!getLoginLimiter().check("google").allowed) redirect("/login?error=google_limited");
   const origin = oauthOrigin(new URL(request.url).origin);
   if (!origin) redirect("/login?error=google");
-  const next = safeNext(new URL(request.url).searchParams.get("next") ?? undefined);
-  const tx = createOauthTransaction(next, env.SESSION_SECRET);
+  const params = new URL(request.url).searchParams;
+  const next = safeNext(params.get("next") ?? undefined);
+  const invite = params.get("invite");
+  const tx = createOauthTransaction(next, env.SESSION_SECRET, Date.now(), invite && /^[A-Za-z0-9_-]{43}$/.test(invite) ? invite : null);
   const jar = await cookies();
   jar.set(OAUTH_COOKIE, tx.cookie, {
     httpOnly: true,

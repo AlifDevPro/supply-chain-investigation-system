@@ -34,7 +34,7 @@ export function makeStored(
     requiresReview: false,
     ruleVersion: "triage.v1",
     caseId: null,
-    dataMode: "synthetic",
+    dataMode: "live",
     sourceRecordId: normalized.sourceRecordId,
     normalized,
     raw: input,
@@ -70,7 +70,7 @@ export function makeEventDraft(signalId: string | null, correlationId: string, a
     retryCount: 0,
     errorClass: null,
     metadata: { sourceType: "supplier_email" },
-    dataMode: "synthetic",
+    dataMode: "live",
     ...overrides,
   };
 }

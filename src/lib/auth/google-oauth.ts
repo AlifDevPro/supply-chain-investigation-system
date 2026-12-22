@@ -34,22 +34,33 @@ interface OauthPayload {
   verifier: string;
   next: string;
   exp: number;
+  /** Invite token when the sign-in accepts an invitation. Signed with the rest of the payload. */
+  invite?: string;
 }
 
 function sign(encoded: string, secret: string): string {
   return createHmac("sha256", secret).update(encoded).digest("base64url");
 }
 
-export function createOauthTransaction(next: string, secret: string, now = Date.now()): { cookie: string; state: string; challenge: string } {
+export function createOauthTransaction(
+  next: string,
+  secret: string,
+  now = Date.now(),
+  invite: string | null = null,
+): { cookie: string; state: string; challenge: string } {
   const state = randomBytes(16).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
-  const payload: OauthPayload = { v: 1, state, verifier, next, exp: Math.floor(now / 1000) + OAUTH_TTL_SECONDS };
+  const payload: OauthPayload = { v: 1, state, verifier, next, exp: Math.floor(now / 1000) + OAUTH_TTL_SECONDS, ...(invite ? { invite } : {}) };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
   return { cookie: `${encoded}.${sign(encoded, secret)}`, state, challenge };
 }
 
-export function readOauthTransaction(cookie: string, secret: string, now = Date.now()): { state: string; verifier: string; next: string } | null {
+export function readOauthTransaction(
+  cookie: string,
+  secret: string,
+  now = Date.now(),
+): { state: string; verifier: string; next: string; invite: string | null } | null {
   const dot = cookie.lastIndexOf(".");
   if (dot <= 0) return null;
   const encoded = cookie.slice(0, dot);
@@ -61,7 +72,8 @@ export function readOauthTransaction(cookie: string, secret: string, now = Date.
   try {
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as OauthPayload;
     if (payload.v !== 1 || payload.exp * 1000 <= now || !payload.state || !payload.verifier || !payload.next) return null;
-    return { state: payload.state, verifier: payload.verifier, next: payload.next };
+    const invite = typeof payload.invite === "string" && /^[A-Za-z0-9_-]{43}$/.test(payload.invite) ? payload.invite : null;
+    return { state: payload.state, verifier: payload.verifier, next: payload.next, invite };
   } catch {
     return null;
   }

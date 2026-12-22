@@ -1,4 +1,4 @@
-import type { SqlClient, SqlRow } from "@/lib/db/sql";
+import { modeOf, type SqlClient, type SqlRow } from "@/lib/db/sql";
 import { isRole, type Role } from "@/lib/auth/roles";
 import { ForeignKeyViolationError, UniqueViolationError } from "./types";
 import type {
@@ -22,7 +22,7 @@ function sqlState(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-async function mapErrors<T>(fn: () => Promise<T>, label: string): Promise<T> {
+export async function mapErrors<T>(fn: () => Promise<T>, label: string): Promise<T> {
   try {
     return await fn();
   } catch (error) {
@@ -39,7 +39,7 @@ function roleOf(value: unknown): Role {
   return role;
 }
 
-function rowToUser(row: SqlRow): StoredUser {
+export function rowToUser(row: SqlRow): StoredUser {
   return {
     tenantId: String(row.tenant_id),
     id: String(row.id),
@@ -50,7 +50,7 @@ function rowToUser(row: SqlRow): StoredUser {
     googleSub: row.google_sub == null ? null : String(row.google_sub),
     disabledAt: row.disabled_at ? iso(row.disabled_at) : null,
     createdAt: iso(row.created_at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -64,7 +64,7 @@ function rowToDecision(row: SqlRow): ReviewDecision {
     rationale: String(row.rationale),
     actorUserId: String(row.actor_user_id),
     at: iso(row.at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -82,7 +82,7 @@ function rowToAction(row: SqlRow): StoredProposedAction {
     version: Number(row.version),
     requiredRole: roleOf(row.required_role),
     updatedAt: iso(row.updated_at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -95,7 +95,7 @@ function rowToApproval(row: SqlRow): ActionApproval {
     parameterDigest: String(row.parameter_digest),
     actorUserId: String(row.actor_user_id),
     at: iso(row.at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -112,7 +112,7 @@ function rowToExecution(row: SqlRow): ActionExecution {
     idempotencyKey: String(row.idempotency_key),
     actorUserId: String(row.actor_user_id),
     at: iso(row.at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -126,7 +126,7 @@ function rowToObservation(row: SqlRow): OutcomeObservation {
     matched: row.matched === true,
     actorUserId: String(row.actor_user_id),
     at: iso(row.at),
-    dataMode: "synthetic",
+    dataMode: modeOf(row),
   };
 }
 
@@ -162,7 +162,7 @@ export class PostgresGovernanceRepository implements GovernanceRepository {
       () =>
         this.client.query(
           `insert into users (tenant_id, id, email, display_name, role, password_hash, google_sub, disabled_at, created_at, data_mode)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'synthetic')
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'live')
            on conflict (tenant_id, id) do update set
              email = excluded.email, display_name = excluded.display_name, role = excluded.role,
              password_hash = excluded.password_hash, google_sub = excluded.google_sub, disabled_at = excluded.disabled_at`,
@@ -187,7 +187,7 @@ export class PostgresGovernanceRepository implements GovernanceRepository {
       () =>
         this.client.query(
           `insert into review_decisions (tenant_id, id, case_id, signal_id, decision, rationale, actor_user_id, at, data_mode)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, 'synthetic')`,
+           values ($1, $2, $3, $4, $5, $6, $7, $8, 'live')`,
           [row.tenantId, row.id, row.caseId, row.signalId, row.decision, row.rationale, row.actorUserId, row.at],
         ),
       "review_decisions",
@@ -242,7 +242,7 @@ export class PostgresGovernanceRepository implements GovernanceRepository {
       () =>
         this.client.query(
           `insert into proposed_actions (tenant_id, id, case_id, title, parameters, parameter_digest, rationale, origin, status, version, required_role, updated_at, data_mode)
-           values ($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9, $10, $11, $12, 'synthetic')
+           values ($1, $2, $3, $4, $5::text::jsonb, $6, $7, $8, $9, $10, $11, $12, 'live')
            on conflict (tenant_id, id) do update set
              title = excluded.title, parameters = excluded.parameters, parameter_digest = excluded.parameter_digest,
              rationale = excluded.rationale, status = excluded.status, version = excluded.version,
@@ -261,7 +261,7 @@ export class PostgresGovernanceRepository implements GovernanceRepository {
       () =>
         this.client.query(
           `insert into action_approvals (tenant_id, id, action_id, approved_version, parameter_digest, actor_user_id, at, data_mode)
-           values ($1, $2, $3, $4, $5, $6, $7, 'synthetic')`,
+           values ($1, $2, $3, $4, $5, $6, $7, 'live')`,
           [row.tenantId, row.id, row.actionId, row.approvedVersion, row.parameterDigest, row.actorUserId, row.at],
         ),
       "action_approvals",
@@ -281,7 +281,7 @@ export class PostgresGovernanceRepository implements GovernanceRepository {
       () =>
         this.client.query(
           `insert into action_executions (tenant_id, id, action_id, action_version, adapter, status, sent, reason, idempotency_key, actor_user_id, at, data_mode)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'synthetic')`,
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'live')`,
           [
             row.tenantId, row.id, row.actionId, row.actionVersion, row.adapter, row.status, row.sent, row.reason,
             row.idempotencyKey, row.actorUserId, row.at,
@@ -314,7 +314,7 @@ export class PostgresGovernanceRepository implements GovernanceRepository {
       () =>
         this.client.query(
           `insert into outcome_observations (tenant_id, id, case_id, action_id, summary, matched, actor_user_id, at, data_mode)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, 'synthetic')`,
+           values ($1, $2, $3, $4, $5, $6, $7, $8, 'live')`,
           [row.tenantId, row.id, row.caseId, row.actionId, row.summary, row.matched, row.actorUserId, row.at],
         ),
       "outcome_observations",

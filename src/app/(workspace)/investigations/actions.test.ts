@@ -6,23 +6,23 @@ import type { Runtime } from "@/lib/runtime";
 import { depsOf, memoryRuntime } from "@/test/memory-runtime";
 import { OPERATOR_IDLE } from "./operator-state";
 
-const env = { DATA_SOURCE: "memory", ENABLE_OPERATOR_ACTIONS: true, DEMO_TENANT_ID: "tenant-demo" };
+const env = { DATA_SOURCE: "memory", ENABLE_OPERATOR_ACTIONS: true };
 const ctx: { runtime: Runtime | null; limiter: FixedWindowRateLimiter } = { runtime: null, limiter: new FixedWindowRateLimiter(10, 60_000) };
 
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/lib/env", () => ({ getEnv: () => env }));
 vi.mock("@/lib/auth/session", () => ({
-  requireSession: async () => ({
+  SessionError: class SessionError extends Error {},
+}));
+vi.mock("@/lib/runtime", () => ({
+  requireMember: async () => ({
     userId: "USR-MANAGER",
     tenantId: "tenant-demo",
     role: "manager",
     displayName: "Demo manager",
     email: "manager@demo.local",
   }),
-  SessionError: class SessionError extends Error {},
-}));
-vi.mock("@/lib/runtime", () => ({
-  getRuntime: async () => ctx.runtime,
+  getTenantRuntime: async (tenantId: string) => ({ ...ctx.runtime!, tenantId }),
   getOperatorLimiter: () => ctx.limiter,
   investigationDeps: (r: Runtime) => depsOf(r),
 }));
@@ -45,7 +45,6 @@ async function heldSignal() {
 }
 
 beforeEach(async () => {
-  env.DATA_SOURCE = "memory";
   env.ENABLE_OPERATOR_ACTIONS = true;
   ctx.runtime = await memoryRuntime("tenant-demo");
   await ctx.runtime.repo.ensureTenant("tenant-other", "Other");
@@ -70,12 +69,10 @@ describe("operator actions", () => {
     expect((await ctx.runtime!.investigations.getCase("tenant-demo", "INV-3001"))?.runs).toHaveLength(2);
   });
 
-  it("refuses when disabled or on fixtures, even if the form is posted directly", async () => {
+  it("refuses when disabled, even if the form is posted directly", async () => {
     const id = await heldSignal();
     env.ENABLE_OPERATOR_ACTIONS = false;
     expect((await openInvestigation(OPERATOR_IDLE, form("signalId", id))).status).toBe("error");
-    env.ENABLE_OPERATOR_ACTIONS = true;
-    env.DATA_SOURCE = "fixtures";
     expect((await rerunInvestigation(OPERATOR_IDLE, form("caseId", "INV-3001"))).status).toBe("error");
     expect(await ctx.runtime!.investigations.listCases("tenant-demo", { limit: 5 })).toEqual([]);
   });

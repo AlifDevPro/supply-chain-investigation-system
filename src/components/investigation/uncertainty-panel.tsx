@@ -52,7 +52,7 @@ export function UncertaintyPanel({
         {unknowns.length === 0 ? (
           <p className="text-dense text-muted-foreground">No unknowns are recorded for this case.</p>
         ) : (
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y rounded-xl border border-border/70">
             {unknowns.map((u) => (
               <li key={u.id} className="space-y-1 p-3 text-dense">
                 <p className="font-medium text-foreground">{u.description}</p>

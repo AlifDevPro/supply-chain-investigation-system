@@ -1,14 +1,20 @@
 import "server-only";
+import { cache } from "react";
 import { createAiConfig, type AiConfig } from "@/lib/ai/config";
+import type { ChatModel } from "@/lib/ai/chat";
+import { OpenAiChatModel } from "@/lib/ai/openai";
+import { DEFAULT_LIMITS } from "@/lib/assistant/engine";
+import type { AssistantServiceDeps } from "@/lib/assistant/service";
+import type { AssistantRepository } from "@/lib/store/assistant-types";
+import { InMemoryAssistantRepository } from "@/lib/store/memory-assistant";
+import { PostgresAssistantRepository } from "@/lib/store/postgres-assistant";
 import { createPostgresClient } from "@/lib/db/postgres-client";
+import { readSession, SessionError, type SessionUser } from "@/lib/auth/session";
 import { getEnv } from "@/lib/env";
-import { demoPasswordsFromEnv, seedDemoUsers } from "@/lib/auth/seed-users";
 import { FixedWindowRateLimiter } from "@/lib/ingestion/rate-limit";
-import { seedSyntheticSignals } from "@/lib/ingestion/seed";
 import type { CaseReferenceSource } from "@/lib/ingestion/triage";
 import type { BusinessRecordReader } from "@/lib/investigation/reader";
 import type { InvestigationDeps } from "@/lib/investigation/run";
-import { syntheticBusinessDataset } from "@/lib/investigation/seed-records";
 import type { ExtractionRepository } from "@/lib/store/extraction-types";
 import type { InvestigationRepository } from "@/lib/store/investigation-types";
 import {
@@ -23,6 +29,9 @@ import type { IntegrationRepository } from "@/lib/store/integration-types";
 import { InMemoryGovernanceRepository } from "@/lib/store/memory-governance";
 import { InMemoryIntegrationRepository } from "@/lib/store/memory-integrations";
 import { InMemoryBusinessRecordReader } from "@/lib/store/memory-records";
+import { InMemoryOrganizationRepository } from "@/lib/store/memory-organizations";
+import type { OrganizationRepository } from "@/lib/store/organization-types";
+import { PostgresOrganizationRepository } from "@/lib/store/postgres-organizations";
 import { PostgresSignalRepository } from "@/lib/store/postgres";
 import { PostgresBusinessRecordCatalog, PostgresStoreInspector } from "@/lib/store/postgres-catalog";
 import { PostgresExtractionRepository } from "@/lib/store/postgres-extractions";
@@ -31,10 +40,19 @@ import { PostgresIntegrationRepository } from "@/lib/store/postgres-integrations
 import { PostgresInvestigationRepository } from "@/lib/store/postgres-investigations";
 import { PostgresBusinessRecordReader } from "@/lib/store/postgres-records";
 import type { SignalRepository } from "@/lib/store/types";
+import type { BusinessRecordWriter } from "@/lib/store/business-dataset";
+import type { ConnectionRepository } from "@/lib/store/connection-types";
+import { InMemoryConnectionRepository } from "@/lib/store/memory-connections";
+import { PostgresConnectionRepository } from "@/lib/store/postgres-connections";
+import { PostgresBusinessRecordWriter } from "@/lib/store/postgres-records";
+import { createTokenVault, type TokenVault } from "@/lib/integrations/crypto";
+import type { ConnectionServiceDeps, SyncDeps } from "@/lib/integrations/connections";
+import { createOAuthClientResolver, platformClients, type OAuthClientResolver } from "@/lib/integrations/oauth-clients";
 
 export type StoreMode = "memory" | "database";
 
-export interface Runtime {
+/** Shared repositories and configuration. Holds no tenant: every request scopes it with `forTenant`. */
+export interface BaseRuntime {
   mode: StoreMode;
   repo: SignalRepository;
   investigations: InvestigationRepository;
@@ -44,13 +62,26 @@ export interface Runtime {
   extractions: ExtractionRepository;
   governance: GovernanceRepository;
   integrations: IntegrationRepository;
+  organizations: OrganizationRepository;
+  connections: ConnectionRepository;
+  /** Writes business records reported by connected sources. */
+  records: BusinessRecordWriter;
+  /** Null when INTEGRATIONS_ENCRYPTION_KEY is not set: connecting sources is then unavailable. */
+  vault: TokenVault | null;
   ai: AiConfig;
+  assistant: AssistantRepository;
+  /** Null when OPENAI_API_KEY / OPENAI_MODEL are not set: the assistant then reports "not configured". */
+  chatModel: ChatModel | null;
+}
+
+/** A runtime bound to one organization. The tenant always comes from a verified session or API key. */
+export interface Runtime extends BaseRuntime {
   tenantId: string;
   caseIndex: CaseReferenceSource;
 }
 
 interface Globals {
-  __sciRuntime?: Promise<Runtime | null>;
+  __sciRuntime?: Promise<BaseRuntime>;
   __sciRuntimeGen?: number;
   __sciIngestLimiter?: FixedWindowRateLimiter;
   __sciAuthFailLimiter?: FixedWindowRateLimiter;
@@ -59,18 +90,27 @@ interface Globals {
   __sciOperatorLimiter?: FixedWindowRateLimiter;
   __sciMcpLimiter?: FixedWindowRateLimiter;
   __sciConnectorLimiter?: FixedWindowRateLimiter;
-  __sciFixtureAuth?: { db: MemoryDb; governance: InMemoryGovernanceRepository; seeded: Promise<void> };
+  __sciAssistantLimiter?: FixedWindowRateLimiter;
 }
 const g = globalThis as unknown as Globals;
 
 /** Bump when `Runtime` gains fields so a long-lived dev process does not keep a stale singleton. */
-const RUNTIME_CACHE_GEN = 5;
+const RUNTIME_CACHE_GEN = 8;
 if (g.__sciRuntimeGen !== RUNTIME_CACHE_GEN) {
   g.__sciRuntime = undefined;
   g.__sciRuntimeGen = RUNTIME_CACHE_GEN;
 }
 
-export function investigationDeps(runtime: Runtime): InvestigationDeps {
+export function forTenant(base: BaseRuntime, tenantId: string): Runtime {
+  if (!tenantId) throw new Error("A tenant is required.");
+  return {
+    ...base,
+    tenantId,
+    caseIndex: { openCases: () => base.investigations.openCaseReferences(tenantId) },
+  };
+}
+
+export function investigationDeps(runtime: BaseRuntime): InvestigationDeps {
   return {
     signals: runtime.repo,
     investigations: runtime.investigations,
@@ -80,41 +120,51 @@ export function investigationDeps(runtime: Runtime): InvestigationDeps {
   };
 }
 
-async function create(): Promise<Runtime | null> {
+async function create(): Promise<BaseRuntime> {
   const env = getEnv();
-  if (env.DATA_SOURCE === "fixtures") return null;
-  const tenantId = env.DEMO_TENANT_ID;
   const ai = createAiConfig(env);
+  const vault = createTokenVault(env.INTEGRATIONS_ENCRYPTION_KEY);
+  const chatModel = env.OPENAI_API_KEY && env.OPENAI_MODEL ? new OpenAiChatModel(env.OPENAI_API_KEY, env.OPENAI_MODEL) : null;
   if (env.DATA_SOURCE === "memory") {
     const db = new MemoryDb();
-    const repo = new InMemorySignalRepository(db);
-    const investigations = new InMemoryInvestigationRepository(db);
-    const governance = new InMemoryGovernanceRepository(db);
     const reader = new InMemoryBusinessRecordReader();
-    const now = new Date();
-    reader.load(tenantId, syntheticBusinessDataset(now), now.toISOString());
-    await repo.ensureTenant(tenantId, "Demo tenant (synthetic)");
-    await seedDemoUsers(governance, tenantId, demoPasswordsFromEnv());
-    const runtime: Runtime = {
-      mode: "memory", repo, investigations, reader, catalog: reader, inspector: null, tenantId, ai,
-      extractions: new InMemoryExtractionRepository(db), governance,
+    return {
+      mode: "memory",
+      repo: new InMemorySignalRepository(db),
+      investigations: new InMemoryInvestigationRepository(db),
+      reader,
+      catalog: reader,
+      inspector: null,
+      extractions: new InMemoryExtractionRepository(db),
+      governance: new InMemoryGovernanceRepository(db),
       integrations: new InMemoryIntegrationRepository(db),
-      caseIndex: { openCases: () => investigations.openCaseReferences(tenantId) },
+      organizations: new InMemoryOrganizationRepository(db),
+      connections: new InMemoryConnectionRepository(db),
+      records: reader,
+      vault,
+      ai,
+      assistant: new InMemoryAssistantRepository(db),
+      chatModel,
     };
-    await seedSyntheticSignals(tenantId, { repo, caseIndex: runtime.caseIndex, investigation: investigationDeps(runtime) });
-    return runtime;
   }
   const client = createPostgresClient(env.DATABASE_URL!, { max: env.DATABASE_POOL_MAX });
-  const repo = new PostgresSignalRepository(client);
-  const investigations = new PostgresInvestigationRepository(client);
-  const governance = new PostgresGovernanceRepository(client);
-  await repo.ensureTenant(tenantId, "Demo tenant (synthetic)");
   return {
-    mode: "database", repo, investigations, reader: new PostgresBusinessRecordReader(client),
-    catalog: new PostgresBusinessRecordCatalog(client), inspector: new PostgresStoreInspector(client), tenantId, ai,
-    extractions: new PostgresExtractionRepository(client), governance,
+    mode: "database",
+    repo: new PostgresSignalRepository(client),
+    investigations: new PostgresInvestigationRepository(client),
+    reader: new PostgresBusinessRecordReader(client),
+    catalog: new PostgresBusinessRecordCatalog(client),
+    inspector: new PostgresStoreInspector(client),
+    extractions: new PostgresExtractionRepository(client),
+    governance: new PostgresGovernanceRepository(client),
     integrations: new PostgresIntegrationRepository(client),
-    caseIndex: { openCases: () => investigations.openCaseReferences(tenantId) },
+    organizations: new PostgresOrganizationRepository(client),
+    connections: new PostgresConnectionRepository(client),
+    records: new PostgresBusinessRecordWriter(client),
+    vault,
+    ai,
+    assistant: new PostgresAssistantRepository(client),
+    chatModel,
   };
 }
 
@@ -133,12 +183,36 @@ export function getMcpLimiter() {
   return g.__sciMcpLimiter;
 }
 
+/** Ask AI questions per member per minute. */
+export function getAssistantLimiter() {
+  g.__sciAssistantLimiter ??= new FixedWindowRateLimiter(10, 60_000);
+  return g.__sciAssistantLimiter;
+}
+
+/** Assistant dependencies for one organization. Tools read only `runtime.tenantId`. */
+export function assistantServiceDeps(runtime: Runtime): AssistantServiceDeps {
+  return {
+    assistant: runtime.assistant,
+    signals: runtime.repo,
+    model: runtime.chatModel,
+    tools: {
+      tenantId: runtime.tenantId,
+      reader: runtime.reader,
+      investigations: runtime.investigations,
+      signals: runtime.repo,
+      governance: runtime.governance,
+      now: new Date(),
+    },
+    limits: { ...DEFAULT_LIMITS, turnTimeoutMs: getEnv().OPENAI_TIMEOUT_MS },
+  };
+}
+
 export function getConnectorLimiter() {
-  g.__sciConnectorLimiter ??= new FixedWindowRateLimiter(10, 60_000);
+  g.__sciConnectorLimiter ??= new FixedWindowRateLimiter(6, 60_000);
   return g.__sciConnectorLimiter;
 }
 
-export function getRuntime(): Promise<Runtime | null> {
+export function getRuntime(): Promise<BaseRuntime> {
   if (!g.__sciRuntime) {
     const started = create();
     g.__sciRuntime = started;
@@ -149,32 +223,44 @@ export function getRuntime(): Promise<Runtime | null> {
   return g.__sciRuntime;
 }
 
-/** Users for fixtures login, so `?scenario=` pages still work after sign-in. */
-export function getFixtureGovernance(): InMemoryGovernanceRepository {
-  if (!g.__sciFixtureAuth) {
-    const db = new MemoryDb();
-    const governance = new InMemoryGovernanceRepository(db);
-    const seeded = (async () => {
-      db.tenants.add(getEnv().DEMO_TENANT_ID);
-      await seedDemoUsers(governance, getEnv().DEMO_TENANT_ID, demoPasswordsFromEnv());
-    })();
-    g.__sciFixtureAuth = { db, governance, seeded };
-  }
-  return g.__sciFixtureAuth.governance;
+/** The runtime scoped to one organization. Callers pass a tenant taken from a verified session or API key. */
+export async function getTenantRuntime(tenantId: string): Promise<Runtime> {
+  return forTenant(await getRuntime(), tenantId);
 }
 
-export async function readyFixtureGovernance(): Promise<InMemoryGovernanceRepository> {
-  const gov = getFixtureGovernance();
-  await g.__sciFixtureAuth!.seeded;
-  return gov;
-}
+export class NoSessionError extends Error {}
 
-export async function getGovernance(tenantId?: string): Promise<{ tenantId: string; governance: GovernanceRepository } | null> {
+/**
+ * The signed-in member, re-read from the store once per request. The cookie only proves who signed in: a removed
+ * member (disabled) or a deleted account gets null, and the role and name always come from the database.
+ */
+export const currentMember = cache(async (): Promise<SessionUser | null> => {
+  const session = await readSession();
+  if (!session) return null;
   const runtime = await getRuntime();
-  if (runtime) return { tenantId: runtime.tenantId, governance: runtime.governance };
-  const env = getEnv();
-  if (env.DATA_SOURCE !== "fixtures") return null;
-  return { tenantId: tenantId ?? env.DEMO_TENANT_ID, governance: await readyFixtureGovernance() };
+  const stored = await runtime.governance.getUserById(session.tenantId, session.userId);
+  if (!stored || stored.disabledAt) return null;
+  return { ...session, role: stored.role, displayName: stored.displayName, email: stored.email };
+});
+
+/** Like `currentMember`, for server actions: throws SessionError when there is no active member. */
+export async function requireMember(): Promise<SessionUser> {
+  const member = await currentMember();
+  if (!member) throw new SessionError("Sign in required.");
+  return member;
+}
+
+/** The runtime for the signed-in member's organization. Throws NoSessionError without an active member. */
+export async function getSessionRuntime(): Promise<Runtime> {
+  const member = await currentMember();
+  if (!member) throw new NoSessionError("Sign in required.");
+  return forTenant(await getRuntime(), member.tenantId);
+}
+
+/** Account stores for sign-in and sign-up (no tenant: the account decides the organization). */
+export async function getAccountStores(): Promise<{ governance: GovernanceRepository; orgs: OrganizationRepository }> {
+  const runtime = await getRuntime();
+  return { governance: runtime.governance, orgs: runtime.organizations };
 }
 
 export function getLimiters() {
@@ -196,4 +282,28 @@ export function getSignupLimiter() {
 export function getOperatorLimiter() {
   g.__sciOperatorLimiter ??= new FixedWindowRateLimiter(10, 60_000);
   return g.__sciOperatorLimiter;
+}
+
+/** The organization's own OAuth app when saved, otherwise the platform app from the server environment. */
+export function oauthClientResolver(runtime: BaseRuntime): OAuthClientResolver {
+  return createOAuthClientResolver({ platform: platformClients(getEnv()), orgs: runtime.organizations, vault: runtime.vault });
+}
+
+/** Dependencies for connecting and disconnecting sources; null when no token encryption key is configured. */
+export function connectionServiceDeps(runtime: BaseRuntime): ConnectionServiceDeps | null {
+  if (!runtime.vault) return null;
+  return { connections: runtime.connections, signals: runtime.repo, vault: runtime.vault, clients: oauthClientResolver(runtime) };
+}
+
+/** Dependencies for syncing a tenant's connection through the ingest pipeline. */
+export function connectionSyncDeps(runtime: Runtime): SyncDeps | null {
+  const base = connectionServiceDeps(runtime);
+  if (!base) return null;
+  return {
+    ...base,
+    integrations: runtime.integrations,
+    records: runtime.records,
+    reader: runtime.reader,
+    pipeline: { repo: runtime.repo, caseIndex: runtime.caseIndex, investigation: investigationDeps(runtime) },
+  };
 }

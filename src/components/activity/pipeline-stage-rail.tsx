@@ -1,7 +1,7 @@
 import { EVENT_STATUS_CONFIG } from "@/components/status/event-status";
 import type { StageSummary } from "@/lib/derive";
 import { EVENT_STATUSES_DISPLAY } from "@/lib/derive/stage-display";
-import { STAGES, STAGE_LABELS } from "@/lib/domain";
+import { PIPELINE_STAGES, STAGE_LABELS } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
 /**
@@ -10,8 +10,8 @@ import { cn } from "@/lib/utils";
  */
 export function PipelineStageRail({ summary }: { summary: StageSummary }) {
   return (
-    <ol aria-label="Pipeline stages" className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border sm:grid-cols-3 lg:grid-cols-6">
-      {STAGES.map((stage, i) => {
+    <ol aria-label="Pipeline stages" className="grid grid-cols-2 gap-px overflow-hidden rounded-2xl bg-border/70 shadow-float sm:grid-cols-3 lg:grid-cols-6">
+      {PIPELINE_STAGES.map((stage, i) => {
         const counts = summary[stage];
         const total = EVENT_STATUSES_DISPLAY.reduce((n, s) => n + counts[s], 0);
         return (
