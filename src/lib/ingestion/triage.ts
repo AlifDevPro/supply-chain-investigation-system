@@ -23,7 +23,12 @@ export interface CaseReferenceSource {
   openCases(): readonly OpenCaseReference[] | Promise<readonly OpenCaseReference[]>;
 }
 
-const DISRUPTION = /\b(delay(?:s|ed|ing)?|late(?:r)?|postpone(?:d|ment)?|reschedul(?:e|ed|ing)|slip(?:s|ped)?|pushed back|push back|shortage|short[- ]?shipp?(?:ed|ment)?|on hold|held up)\b/i;
+/** "2 day letter" is the common typo of "2 days later"; "will be arrived" is ungrammatical future arrival. */
+const STATED_SLIP = /(?:day|days|week|weeks)\s+letters?|will\s+be\s+arrived/;
+const DISRUPTION = new RegExp(
+  `\\b(?:delay(?:s|ed|ing)?|late(?:r)?|postpone(?:d|ment)?|reschedul(?:e|ed|ing)|slip(?:s|ped)?|pushed back|push back|shortage|short[- ]?shipp?(?:ed|ment)?|on hold|held up|${STATED_SLIP.source})\\b`,
+  "i",
+);
 const HEDGE = /\b(possible|possibly|may|might|could|unconfirmed|tentative|schedule change|potential(?:ly)?)\b/i;
 
 function textOf(signal: NormalizedSignal): string {

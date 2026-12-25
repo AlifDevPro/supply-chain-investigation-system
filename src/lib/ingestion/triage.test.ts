@@ -47,6 +47,26 @@ describe("triageSignal (triage.v1)", () => {
     expect(triage({ ...sync, attributes: { routineSync: true, varianceDetected: true } }).reasonCodes).toContain("conflicting_attributes");
   });
 
+  it("reads an ungrammatical delay ('2 day letter') as disruption language", () => {
+    const r = triage({
+      label: "(no subject)",
+      excerpt: "Your order 11222 will be arrived 2 day letter",
+      references: { purchaseOrder: "PO-11222" },
+      quantity: undefined,
+    });
+    expect(r).toMatchObject({ outcome: "relevant", reasonCodes: ["delay_language_with_po"] });
+  });
+
+  it("does not treat a plain letter as a delay", () => {
+    const r = triage({
+      label: "(no subject)",
+      excerpt: "Please read the attached letter about your account",
+      references: {},
+      quantity: undefined,
+    });
+    expect(r.reasonCodes).toContain("no_disruption_language");
+  });
+
   it("rule 5: delay language with a purchase order is relevant", () => {
     const r = triage({ quantity: { value: 100, unit: "m" } });
     expect(r).toMatchObject({ outcome: "relevant", reasonCodes: ["delay_language_with_po"], requiresReview: false });

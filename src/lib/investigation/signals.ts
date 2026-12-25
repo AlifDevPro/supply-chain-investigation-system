@@ -47,7 +47,8 @@ const NUMBER_WORDS: Record<string, number> = {
 
 const DELAY_LENGTH =
   /\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|twenty|thirty)[\s-]*(day|days|week|weeks)\b/i;
-const DELAY_CONTEXT = /\b(delay(?:s|ed)?|late|later|postpone(?:d)?|pushed back|slip(?:s|ped)?|behind)\b/i;
+/** Same slip phrases as triage: "N day letter" (later) and "will be arrived". */
+const DELAY_CONTEXT = /\b(?:delay(?:s|ed)?|late|later|postpone(?:d)?|pushed back|slip(?:s|ped)?|behind|(?:day|days|week|weeks)\s+letters?|will\s+be\s+arrived)\b/i;
 
 /** The first stated length in days ("two days", "4 days", "one week"), or null. No delay-language check. */
 export function parseDelayLength(text: string): number | null {

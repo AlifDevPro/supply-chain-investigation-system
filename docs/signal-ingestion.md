@@ -103,6 +103,12 @@ Safety properties:
   to `uncertain`.
 - A revision always sets `requiresReview = true` and adds `revision_of_earlier_signal`.
 - Conflicting attributes (`routineSync` with `varianceDetected`) add `conflicting_attributes` and fall to `uncertain`.
+Disruption language is the delay, late, postpone, reschedule, slip, shortage, hold and short-shipment words, plus
+two phrases from ungrammatical supplier mail: a length followed by `letter` (`2 day letter`, read as
+"later") and `will be arrived`. A bare word `letter` is not a delay. Gmail also records `order 11222`
+as a reported purchase-order hint `PO-11222` when the message never writes `PO`; production, work and
+sales orders are not rewritten that way. The hint is still only what the sender wrote.
+
 - A purchase-order **reference** is not verification that the purchase order exists. The investigation
   (Phase 3, `docs/investigation.md`) looks it up and reports "not found in the searched records" when absent.
 - Rule 3 compares against the **persisted open cases** of the tenant in `memory` and `database` modes (the

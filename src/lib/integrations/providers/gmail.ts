@@ -114,6 +114,8 @@ function cleanText(text: string): string {
 }
 
 const PO_PATTERN = /\bP\.?O\.?\s*(?:#|no\.?|number)?\s*[-:]?\s*([A-Z]{0,4}-?\d{2,12})\b/i;
+/** "your order 11222" when the message never writes PO. Production, work and sales orders are left alone. */
+const ORDER_NUMBER = /(?<!(?:production|work|sales)\s)\border\s+#?\s*(\d{4,12})\b/i;
 const QUANTITY_PATTERN = /\b(\d{1,3}(?:,\d{3})+|\d{1,9}(?:\.\d+)?)\s*(meters|metres|meter|metre|m|yards|yard|yds|yd|kgs|kg|kilograms|pcs|pieces|piece|units)\b/i;
 
 const SUPPLY_TERMS =
@@ -131,7 +133,7 @@ export function looksSupplyRelated(text: string): boolean {
 /** Deterministic, reported-only hints. A matched purchase order number is a claim from the email, not a verified link. */
 export function extractHints(text: string): Pick<SignalInput, "references" | "quantity"> {
   const out: Pick<SignalInput, "references" | "quantity"> = {};
-  const po = PO_PATTERN.exec(text);
+  const po = PO_PATTERN.exec(text) ?? ORDER_NUMBER.exec(text);
   if (po?.[1]) {
     const core = po[1].toUpperCase().replace(/^-/, "");
     out.references = { purchaseOrder: /^\d/.test(core) ? `PO-${core}` : core.startsWith("PO") ? core : `PO-${core}` };
@@ -172,6 +174,19 @@ export function messageToSignal(message: GmailMessage): SignalInput | null {
   delete minimal.references;
   const retry = signalInputSchema.safeParse(minimal);
   return retry.success ? retry.data : null;
+}
+
+/**
+ * Relevance check for inbox messages. When an AI classifier is provided it is called first; if it returns
+ * `null` (unavailable or bad output) the static check is used as a fallback. This ensures mail is never
+ * silently dropped due to a model outage.
+ */
+async function isSupplyRelated(classifier: SyncContext["classifier"], text: string): Promise<boolean> {
+  if (classifier) {
+    const result = await classifier(text);
+    if (result !== null) return result;
+  }
+  return looksSupplyRelated(text);
 }
 
 async function get(call: ProviderCall, path: string, maxBytes = 256 * 1024) {
@@ -255,7 +270,7 @@ export const gmailAdapter: ProviderAdapter = {
       }
       const signal = messageToSignal(message);
       if (!signal) unreadable += 1;
-      else if (inbox && !looksSupplyRelated(`${signal.label} ${signal.excerpt ?? ""}`)) notSupply += 1;
+      else if (inbox && !(await isSupplyRelated(ctx.classifier, `${signal.label} ${signal.excerpt ?? ""}`))) notSupply += 1;
       else signals.push(signal);
     }
     return {

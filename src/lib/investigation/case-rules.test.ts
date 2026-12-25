@@ -62,5 +62,10 @@ describe("extractReportedDelayDays (delay-length.v1)", () => {
   it("returns null without delay language or a stated length", () => {
     expect(delay("Lead time is 30 days")).toBeNull();
     expect(delay("Supplier says lining will be late")).toBeNull();
+    expect(delay("Please read the attached letter")).toBeNull();
+  });
+
+  it("reads '2 day letter' as a two-day delay", () => {
+    expect(delay("(no subject)", "Your order 11222 will be arrived 2 day letter")).toBe(2);
   });
 });

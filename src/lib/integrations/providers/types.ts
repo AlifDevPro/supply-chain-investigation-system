@@ -34,6 +34,12 @@ export interface SyncContext extends ProviderCall {
   connection: ConnectionRow;
   /** The organization's current purchase order, to detect changes reported by the ERP. */
   previousPurchaseOrder: (id: string) => Promise<PurchaseOrderRecord | null>;
+  /**
+   * AI-based relevance gate for inbox messages. When present, replaces the static regex check in the Gmail
+   * adapter. Returns `true` (relevant), `false` (not relevant), or `null` (AI unavailable — fall back to
+   * the static check). Never throws.
+   */
+  classifier?: (text: string) => Promise<boolean | null>;
 }
 
 export interface ProviderAdapter {

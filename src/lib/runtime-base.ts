@@ -2,6 +2,7 @@ import "server-only";
 import { createAiConfig, createChatModel, type AiConfig } from "@/lib/ai/config";
 import type { ChatModel } from "@/lib/ai/chat";
 import { aiOptIn } from "@/lib/ai/opt-in";
+import { classifySupplyRelevance } from "@/lib/ai/classify";
 import { DEFAULT_LIMITS } from "@/lib/assistant/engine";
 import type { AssistantServiceDeps } from "@/lib/assistant/service";
 import type { AssistantRepository } from "@/lib/store/assistant-types";
@@ -275,11 +276,16 @@ export function connectionServiceDeps(runtime: BaseRuntime): ConnectionServiceDe
 export function connectionSyncDeps(runtime: Runtime): SyncDeps | null {
   const base = connectionServiceDeps(runtime);
   if (!base) return null;
+  const ai = runtime.ai;
+  const classifier = ai.provider
+    ? (text: string) => classifySupplyRelevance(text, ai.provider!, ai.timeoutMs)
+    : undefined;
   return {
     ...base,
     integrations: runtime.integrations,
     records: runtime.records,
     reader: runtime.reader,
     pipeline: { repo: runtime.repo, caseIndex: runtime.caseIndex, investigation: investigationDeps(runtime) },
+    classifier,
   };
 }

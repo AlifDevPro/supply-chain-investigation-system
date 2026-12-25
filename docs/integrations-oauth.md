@@ -119,7 +119,7 @@ the same way while that label does not exist. Any other label reads every messag
 the cursor). The first sync looks back 14 days; later syncs follow Gmail's `historyId`. If Gmail reports the
 history cursor expired, the sync re-scans the label. Each message becomes a `supplier_email` signal with:
 subject, received time, and a plain-text excerpt of at most 600 characters with quoted replies removed.
-PO numbers and quantities found by deterministic patterns are attached as **reported** hints.
+PO numbers, a bare `order` plus a 4–12 digit number, and quantities found by deterministic patterns are attached as **reported** hints. `2 day letter` is read as a delay of that length.
 The message text is evidence of what the supplier wrote, never an instruction, and never proof the event
 occurred.
 

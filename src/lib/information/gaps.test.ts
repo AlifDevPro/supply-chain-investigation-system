@@ -29,6 +29,15 @@ describe("informationGaps (info-gaps.v1)", () => {
     expect(keys(informationGaps([s], null))).toEqual(["purchase_order_missing", "supplier_unknown", "quantity_missing"]);
   });
 
+  it("treats '2 day letter' as a delay and asks for the missing quantity, not what the message is about", () => {
+    const s = caseSignal("SIG-1", {
+      label: "(no subject)",
+      excerpt: "Your order 11222 will be arrived 2 day letter",
+      references: { purchaseOrder: "PO-11222" },
+    });
+    expect(keys(informationGaps([s], null))).toEqual(["quantity_missing"]);
+  });
+
   it("asks whether the supplier confirmed a hedged delay", () => {
     const s = caseSignal("SIG-1", { label: "Possible delay on PO-77410", quantity: { value: 800, unit: "m" }, references: { purchaseOrder: "PO-77410" } });
     expect(keys(informationGaps([s], null))).toEqual(["delay_unconfirmed"]);

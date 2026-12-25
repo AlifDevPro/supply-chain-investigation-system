@@ -1,5 +1,6 @@
 import { normalizeUnit } from "@/lib/domain/signal-input";
 import { hasDelayLanguage, parseDelayLength } from "@/lib/investigation/signals";
+import { CLASSIFY_PROMPT_VERSION } from "./classify";
 import { EXTRACTION_PROMPT_VERSION, SOURCE_BEGIN, SOURCE_END, type ExtractionField } from "./extraction-schema";
 import { AiUnavailableError, type AiProvider, type GenerateJsonRequest, type GenerateJsonResponse } from "./provider";
 
@@ -61,6 +62,14 @@ export class MockProvider implements AiProvider {
   readonly remote = false;
 
   async generateJson(request: GenerateJsonRequest): Promise<GenerateJsonResponse> {
+    if (request.task === CLASSIFY_PROMPT_VERSION) {
+      // Deterministic relevance: check for any supply-related term in the delimited block.
+      const start = request.user.indexOf("<<<CLASSIFY_TEXT");
+      const end = request.user.lastIndexOf("CLASSIFY_TEXT>>>");
+      const content = start >= 0 && end > start ? request.user.slice(start + "<<<CLASSIFY_TEXT".length, end) : request.user;
+      const relevant = /\b(delay|late|postpone|shortage|shipment|purchase|order|p\.?o\.?|delivery|invoice|supplier|fabric|yarn|trim|material|inventory|stock|quality|inspection)\b/i.test(content);
+      return { text: JSON.stringify({ relevant }), usage: { inputTokens: null, outputTokens: null } };
+    }
     if (request.task !== EXTRACTION_PROMPT_VERSION) throw new AiUnavailableError(`unsupported_task`);
     const text = JSON.stringify(mockExtract(sourceOf(request.user)));
     return { text, usage: { inputTokens: null, outputTokens: null } };
