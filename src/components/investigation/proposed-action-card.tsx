@@ -5,7 +5,6 @@ import { Check, ShieldCheck, X } from "lucide-react";
 import { approveProposedAction, rejectProposedAction, verifyProposedOutcome } from "@/app/(workspace)/investigations/action-actions";
 import { ACTION_IDLE } from "@/app/(workspace)/investigations/action-state";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/status/chip";
 import type { ProposedAction } from "@/lib/domain";
 import type { Role } from "@/lib/auth/roles";
 import { canApprove, canVerifyOutcome } from "@/lib/auth/roles";
@@ -55,39 +54,29 @@ export function ProposedActionCard({ action, controls }: { action: ProposedActio
   const state = [approveState, rejectState, verifyState].find((s) => s.status !== "idle");
 
   return (
-    <article aria-labelledby={`${action.id}-title`} className="rounded-2xl bg-card shadow-float">
-      <div className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Chip className="border-dashed border-border-strong bg-surface-sunken text-foreground">{ORIGIN_LABEL[action.origin]}</Chip>
-          <Chip className="border-border-strong bg-card text-foreground">{humanize(action.status)}</Chip>
-          <span className="font-mono text-xs text-text-tertiary">
-            {action.id} · v{action.version}
-          </span>
-        </div>
-        <h3 id={`${action.id}-title`} className="text-sm font-semibold text-foreground">
+    <article aria-labelledby={`${action.id}-title`} className="investigation-card">
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground">
+          <span>{ORIGIN_LABEL[action.origin]}</span>
+          {" · "}
+          <span>{humanize(action.status)}</span>
+        </p>
+        <h3 id={`${action.id}-title`} className="text-[1.02rem] leading-6 font-semibold tracking-tight text-foreground">
           {action.title}
         </h3>
-        <p className="text-dense text-muted-foreground">{action.rationale}</p>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 rounded-sm border bg-surface-sunken px-3 py-2 text-dense">
+        <p className="sr-only">{action.rationale}</p>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-1.5 text-sm leading-6">
           {action.parameters.map((p) => (
             <div key={p.label} className="contents">
               <dt className="text-muted-foreground">{p.label}</dt>
               <dd>{p.value}</dd>
             </div>
           ))}
-          <dt className="text-muted-foreground">Required role</dt>
-          <dd>{action.requiredRole}</dd>
-          {controls?.digest ? (
-            <>
-              <dt className="text-muted-foreground">Parameter digest</dt>
-              <dd className="truncate font-mono text-xs" title={controls.digest}>
-                {controls.digest.slice(0, 16)}…
-              </dd>
-            </>
-          ) : null}
+          <dt className="text-muted-foreground">Who can approve</dt>
+          <dd>{humanize(action.requiredRole)}</dd>
         </dl>
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t bg-surface-sunken/60 px-4 py-2.5">
+      <div className="mt-4 flex flex-wrap items-center gap-2">
         <form action={approve} className="contents">
           <input type="hidden" name="actionId" value={action.id} />
           <input type="hidden" name="version" value={action.version} />
@@ -123,7 +112,7 @@ export function ProposedActionCard({ action, controls }: { action: ProposedActio
           {reason ||
             (showVerify && verifyBlocked
               ? "Only a manager can record a verified outcome."
-              : `Approval applies to version ${action.version} and requires the ${required} role.`)}
+              : `Needs approval from a ${required}. If the details change, it must be approved again.`)}
         </p>
         <div aria-live="polite" className="basis-full text-xs">
           {state?.status === "error" ? <p className="text-status-conflicted">{state.message}</p> : null}

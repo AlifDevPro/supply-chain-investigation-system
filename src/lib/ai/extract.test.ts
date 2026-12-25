@@ -21,6 +21,7 @@ function scripted(...steps: Array<string | Error | "hang">): AiProvider & { call
     kind: "ollama",
     model: "scripted",
     label: "scripted test provider",
+    remote: false,
     calls,
     async generateJson(request) {
       calls.push(request);

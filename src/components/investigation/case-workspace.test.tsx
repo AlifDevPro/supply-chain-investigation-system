@@ -25,33 +25,50 @@ beforeAll(async () => {
 });
 
 describe("investigation workspace: INV-2041 (README example)", () => {
-  it("shows the shortage as provisional, never as a confirmed figure", () => {
+  it("shows the shortage as provisional, never as a confirmed figure", async () => {
+    const user = userEvent.setup();
     render(<CaseWorkspace detail={detail2041} />);
+    await user.click(screen.getByRole("tab", { name: "Impact" }));
     expect(screen.getByTestId("impact-result")).toHaveTextContent("5,500 m");
-    // Header tile and calculation card both carry the status in words.
+    // The header figure and the impact card both carry the status in words.
     expect(screen.getAllByText("Provisional").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByText("Verified", { selector: "[data-impact-status]" })).toBeNull();
     expect(screen.getByText(/not a confirmed shortage/i)).toBeInTheDocument();
   });
 
-  it("renders every claim state with a text label and keeps conflicted and stale claims visible", () => {
+  it("groups findings by verification state in plain words, keeping conflicted and stale ones visible", async () => {
+    const user = userEvent.setup();
     render(<CaseWorkspace detail={detail2041} />);
-    const table = screen.getByRole("table", { name: /claims and their verification state/i });
-    for (const label of ["Reported", "Verified", "Stale", "Inferred", "Assumed", "Conflicted"]) {
-      expect(within(table).getAllByText(label).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("tab", { name: "Findings" }));
+    const known = screen.getByRole("region", { name: "What we know" });
+    for (const heading of [/Confirmed by your records/, /Reported, not yet confirmed/, /Worked out from the records/, /Sources disagree/, /May be out of date/, /Assumed for now/]) {
+      expect(within(known).getByRole("heading", { name: heading })).toBeInTheDocument();
     }
+    // Each group names its state for screen readers too, never by colour alone.
+    expect(within(known).getByRole("heading", { name: /\(Conflicted\)/ })).toBeInTheDocument();
   });
 
-  it("exposes assumptions and what would change the result", () => {
+  it("does not show internal ids, rule versions or calculation formulas on the page", () => {
     render(<CaseWorkspace detail={detail2041} />);
-    expect(screen.getByText(/Reservations were not retrieved/)).toBeInTheDocument();
-    expect(screen.getByText(/Quality status is unknown/)).toBeInTheDocument();
+    expect(screen.queryByText(/impact\.v\d|delivery-risk\.v\d|Parameter digest/)).toBeNull();
+    expect(screen.queryByText(/^EV-2041-\d+$/)).toBeNull();
+    expect(screen.queryByText(/^CLM-/)).toBeNull();
+  });
+
+  it("exposes what would change the result, and the numbers and assumptions behind it on request", async () => {
+    const user = userEvent.setup();
+    render(<CaseWorkspace detail={detail2041} />);
+    await user.click(screen.getByRole("tab", { name: "Impact" }));
     expect(screen.getByText("What would change this result")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "How we calculated this" }));
     expect(screen.getByText("Reservation records not retrieved")).toBeInTheDocument();
+    expect(screen.getByText(/not by AI/)).toBeInTheDocument();
   });
 
-  it("shows both sides of the conflicting arrival dates", () => {
+  it("shows both sides of the conflicting arrival dates", async () => {
+    const user = userEvent.setup();
     render(<CaseWorkspace detail={detail2041} />);
+    await user.click(screen.getByRole("tab", { name: "Findings" }));
     expect(screen.getByText(/about 30 Oct/)).toBeInTheDocument();
     expect(screen.getByText(/Estimated arrival 27 Oct/)).toBeInTheDocument();
   });
@@ -77,18 +94,18 @@ describe("investigation workspace: INV-2041 (README example)", () => {
   it("opens a source excerpt drawer with provenance when evidence is selected", async () => {
     const user = userEvent.setup();
     render(<CaseWorkspace detail={detail2041} />);
-    await user.click(screen.getAllByRole("button", { name: "Open evidence EV-2041-04" })[0]!);
+    await user.click(screen.getAllByRole("button", { name: "Open source: Inventory balance, Plant 2 warehouse W2" })[0]!);
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Inventory balance, Plant 2 warehouse W2")).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "Inventory balance, Plant 2 warehouse W2" })).toBeInTheDocument();
     expect(within(dialog).getByText("BAL-9012")).toBeInTheDocument();
-    expect(within(dialog).getByText("Record version")).toBeInTheDocument();
-    expect(within(dialog).getByText(/Excerpt \(minimal, not the full record\)/)).toBeInTheDocument();
+    expect(within(dialog).getByText("Excerpt")).toBeInTheDocument();
+    expect(within(dialog).queryByText("Record version")).toBeNull();
   });
 
-  it("switches the right rail between evidence, timeline and audit", async () => {
+  it("switches the center tabs between timeline and audit", async () => {
     const user = userEvent.setup();
     render(<CaseWorkspace detail={detail2041} />);
-    await user.click(screen.getByRole("tab", { name: "Audit" }));
+    await user.click(screen.getByRole("tab", { name: "History" }));
     expect(await screen.findByRole("list", { name: "Audit history" })).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Timeline" }));
     expect(await screen.findByRole("list", { name: "Recorded events" })).toBeInTheDocument();
@@ -105,7 +122,7 @@ describe("investigation workspace: case without evidence-level detail", () => {
     render(<CaseWorkspace detail={detail2043} />);
     expect(screen.getByText("No evidence-level detail in this demo")).toBeInTheDocument();
     expect(screen.getByText(/Nothing is inferred from its absence/)).toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: /claims/i })).toBeNull();
+    expect(screen.queryByRole("region", { name: "What we know" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(screen.getByText(/No evidence items are recorded/)).toBeInTheDocument();
   });

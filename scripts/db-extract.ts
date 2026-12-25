@@ -1,7 +1,7 @@
 /**
  * Runs AI fact extraction (signal-extraction.v1) for stored SYNTHETIC signals that have no completed
  * extraction for the configured provider, model and prompt version, oldest first. Uses AI_PROVIDER from
- * .env.local (mock or a local Ollama model); never a remote provider. Failed extractions are retried on the
+ * .env.local (mock, local Ollama, or OpenAI only when the organization turned AI on). Failed extractions are retried on the
  * next run; completed ones are not repeated. Results never change cases or calculations.
  * Run: npm run db:extract -- --backfill [--limit N]
  */
@@ -12,6 +12,8 @@ import { EnvError, parseEnv } from "@/lib/env";
 import { backfillExtractions } from "@/lib/investigation/extraction";
 import { PostgresSignalRepository } from "@/lib/store/postgres";
 import { PostgresExtractionRepository } from "@/lib/store/postgres-extractions";
+import { PostgresAssistantRepository } from "@/lib/store/postgres-assistant";
+import { aiOptIn } from "@/lib/ai/opt-in";
 
 function limitArg(): number {
   const i = process.argv.indexOf("--limit");
@@ -36,7 +38,7 @@ async function main() {
   }
   const ai = createAiConfig(env);
   if (!ai.provider) {
-    console.error("AI_PROVIDER is none (AI off). Set AI_PROVIDER=mock or AI_PROVIDER=ollama to extract.");
+    console.error("AI_PROVIDER is none (AI off). Set AI_PROVIDER to mock, ollama or openai to extract.");
     process.exit(1);
   }
   const tenantId = tenantArg("npm run db:extract -- --tenant <organization-id> [--limit N]");
@@ -46,9 +48,12 @@ async function main() {
     console.log(`Provider: ${ai.provider.label}. Timeout ${ai.timeoutMs} ms per attempt, up to ${1 + ai.maxRetries} attempt(s).`);
     const summary = await backfillExtractions(
       tenantId,
-      { signals, extractions: new PostgresExtractionRepository(client), ai },
+      { signals, extractions: new PostgresExtractionRepository(client), ai, remoteAllowed: aiOptIn({ assistant: new PostgresAssistantRepository(client) }) },
       { limit: limitArg() },
     );
+    if (summary.byStatus.disabled > 0 && ai.provider.remote) {
+      console.log("This organization has not turned AI on (Settings → Organization), so nothing was sent to OpenAI.");
+    }
     const counts = Object.entries(summary.byStatus).filter(([, v]) => v > 0).map(([k, v]) => `${k} ${v}`).join(", ");
     console.log(`Examined ${summary.examined} signal(s) for tenant ${tenantId}: ${counts || "nothing to do"}.`);
     if (summary.byStatus.unavailable > 0) {

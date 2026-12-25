@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CaseWorkspace } from "@/components/investigation/case-workspace";
 import { PageHeader } from "@/components/common/page-header";
-import { FreshnessIndicator } from "@/components/provenance/freshness-indicator";
 import { DataErrorView } from "@/components/states/data-error-view";
 import { StaleDataBanner } from "@/components/states/state-views";
 import { NotFoundError, getInvestigationDetail, getOperatorAvailability } from "@/lib/data";
@@ -33,19 +32,17 @@ export default async function InvestigationPage({ params }: Props) {
     );
   }
 
-  const { freshness, detail, ai, actionDigests } = result.data;
+  const { freshness, detail, actionDigests, request } = result.data;
   const session = await requireMember();
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <FreshnessIndicator asOf={freshness.asOf} source={freshness.source} stale={freshness.stale} />
-      </div>
+    <div className="space-y-5">
       {freshness.stale ? <StaleDataBanner>{freshness.note}</StaleDataBanner> : null}
       <CaseWorkspace
         detail={detail}
         operator={detail.runs !== undefined ? getOperatorAvailability() : undefined}
-        ai={ai}
         actionControls={{ persisted: detail.runs !== undefined, role: session.role, digests: actionDigests }}
+        request={request ?? null}
+        role={session.role}
       />
     </div>
   );

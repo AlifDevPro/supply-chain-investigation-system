@@ -1,6 +1,7 @@
 /**
- * Syncs active Gmail and Zoho Inventory connections once, across organizations, oldest sync first.
- * Run on a schedule (for example every 15 minutes): npm run integrations:poll
+ * Checks Gmail and Zoho Inventory connections that are not revoked once, across organizations, oldest check first.
+ * The running server already does this automatically (CONNECTOR_SYNC_INTERVAL_SECONDS); use this script only
+ * where no long-running server exists, for example from cron: npm run integrations:poll
  * Optional limit: npm run integrations:poll -- 20
  */
 import { syncConnection } from "@/lib/integrations/connections";

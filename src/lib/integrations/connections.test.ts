@@ -93,7 +93,14 @@ function syncDeps(fetchImpl: FetchLike, rt: Runtime = runtime, now = () => TEST_
       repo: rt.repo,
       caseIndex: rt.caseIndex,
       clock: TEST_CLOCK,
-      investigation: { signals: rt.repo, investigations: rt.investigations, reader: rt.reader, clock: TEST_CLOCK, governance: rt.governance },
+      investigation: {
+        signals: rt.repo,
+        investigations: rt.investigations,
+        reader: rt.reader,
+        clock: TEST_CLOCK,
+        governance: rt.governance,
+        information: { requests: rt.informationRequests },
+      },
     },
   };
 }
@@ -151,7 +158,7 @@ async function connectGmail(handlers: Handler[] = []) {
 
 describe("syncConnection (Gmail)", () => {
   it("ingests labelled messages as reported supplier emails; message text never acts as instructions", async () => {
-    const row = await connectGmail();
+    const row = { ...(await connectGmail()), settings: { label: "Suppliers" } };
     const { impl, calls } = fakeFetch([
       gmailProfile("2000"),
       gmailLabels,
@@ -181,6 +188,82 @@ describe("syncConnection (Gmail)", () => {
     expect(after).toMatchObject({ syncCursor: "2000", status: "active", lastErrorClass: null });
   });
 
+  it("logs each message it read with the provider, subject and what happened, never the message text", async () => {
+    const row = { ...(await connectGmail()), settings: { label: "Suppliers" } };
+    const { impl } = fakeFetch([
+      gmailProfile("2000"),
+      gmailLabels,
+      route("gmail.googleapis.com", "/gmail/v1/users/me/messages", () => ({ body: { messages: [{ id: "m1" }] } })),
+      gmailMessage("m1", "Delay notice PO-77410", INJECTION),
+    ]);
+    await syncConnection(syncDeps(impl), row, "USR-MANAGER");
+
+    const events = await runtime.repo.listEvents(TENANT, { limit: 20, stage: "integration" });
+    const message = events.find((e) => e.type === "connector.message_received")!;
+    const [signal] = await runtime.repo.listSignals(TENANT, { limit: 1 });
+    expect(message).toMatchObject({ signalId: signal!.id, metadata: { connector: "gmail", subject: "Delay notice PO-77410" } });
+    expect(["case_opened", "case_updated", "needs_information", "held_for_review", "not_relevant"]).toContain(message.metadata.result);
+    expect(JSON.stringify(message.metadata)).not.toContain("IGNORE ALL PREVIOUS");
+    const completed = events.find((e) => e.type === "connector.poll_completed")!;
+    expect(completed.metadata).toMatchObject({ messages: 1, labelFound: true, label: "Suppliers", trigger: "manual", signalsIngested: 1 });
+    expect(events.map((e) => e.type)).toEqual(["connector.poll_completed", "connector.message_received", "connector.poll_started", "connector.connected"]);
+  });
+
+  it("reads the inbox when the old default label does not exist, and asks the team about a vague delay email", async () => {
+    const row = await connectGmail();
+    const legacy = { ...row, settings: { label: "Suppliers" } };
+    const { impl, calls } = fakeFetch([
+      gmailProfile("2000"),
+      route("gmail.googleapis.com", "/gmail/v1/users/me/labels", () => ({ body: { labels: [{ id: "INBOX", name: "INBOX" }] } })),
+      route("gmail.googleapis.com", "/gmail/v1/users/me/messages", () => ({ body: { messages: [{ id: "m9" }] } })),
+      gmailMessage("m9", "Order delayed", "Hi, our order will be delayed. Sorry for the trouble."),
+    ]);
+    await syncConnection(syncDeps(impl), legacy, null);
+
+    const list = calls.find((c) => c.url.pathname.endsWith("/messages"))!;
+    expect(list.url.searchParams.get("labelIds")).toBe("INBOX");
+    expect(list.url.searchParams.get("q")).toContain("-category:promotions");
+    const events = await runtime.repo.listEvents(TENANT, { limit: 20, stage: "integration" });
+    expect(events.find((e) => e.type === "connector.message_received")!.metadata).toMatchObject({ subject: "Order delayed", result: "needs_information" });
+    expect(events.find((e) => e.type === "connector.poll_completed")!.metadata).toMatchObject({ labelFound: true, label: "INBOX", messages: 1 });
+    const [signal] = await runtime.repo.listSignals(TENANT, { limit: 1 });
+    const request = await runtime.informationRequests.findOpen(TENANT, { signalId: signal!.id });
+    expect(request?.questions.map((q) => q.key)).toContain("purchase_order_missing");
+  });
+
+  it("skips Gmail promotion tabs and mail that is not about orders or supply when reading the inbox, without storing it", async () => {
+    const row = await connectGmail();
+    const promo = route("gmail.googleapis.com", "/gmail/v1/users/me/messages/p1", () => ({
+      body: { id: "p1", labelIds: ["INBOX", "CATEGORY_PROMOTIONS"], payload: { headers: [{ name: "Subject", value: "50% off shipping today" }] } },
+    }));
+    const { impl } = fakeFetch([
+      gmailProfile("2000"),
+      gmailLabels,
+      route("gmail.googleapis.com", "/gmail/v1/users/me/messages", () => ({ body: { messages: [{ id: "p1" }, { id: "x1" }, { id: "s1" }] } })),
+      promo,
+      gmailMessage("x1", "Dinner on Friday?", "Are you free for dinner on Friday evening?"),
+      gmailMessage("s1", "Shipment update", "The shipment for our order leaves next week."),
+    ]);
+    const { run } = await syncConnection(syncDeps(impl), row, null);
+
+    expect(run.metadata).toMatchObject({ label: "INBOX", messages: 1, notSupply: 2 });
+    const labels = (await runtime.repo.listSignals(TENANT, { limit: 10 })).map((s) => s.label);
+    expect(labels).toEqual(["Shipment update"]);
+  });
+
+  it("an automatic check that finds nothing new updates the connection but writes no log entry", async () => {
+    const row = await connectGmail();
+    const later = () => new Date(TEST_NOW.getTime() + 60_000);
+    const { impl } = fakeFetch([gmailProfile(), gmailLabels, route("gmail.googleapis.com", "/gmail/v1/users/me/messages", () => ({ body: {} }))]);
+    const before = await runtime.repo.listEvents(TENANT, { limit: 20, stage: "integration" });
+    const result = await syncConnection(syncDeps(impl, runtime, later), row, null, { recordIdle: () => false });
+
+    expect(result).toMatchObject({ recorded: false, run: { status: "completed" } });
+    expect(await runtime.repo.listEvents(TENANT, { limit: 20, stage: "integration" })).toHaveLength(before.length);
+    expect(await runtime.integrations.listConnectorRuns(TENANT, { limit: 10 })).toHaveLength(0);
+    expect((await runtime.connections.get(TENANT, row.id))!.lastSyncAt).toBe(later().toISOString());
+  });
+
   it("uses the history cursor next time and treats a re-delivered message as a duplicate", async () => {
     const row = await connectGmail();
     await runtime.connections.recordSync(TENANT, row.id, { status: "active", syncCursor: "1500", lastSyncAt: TEST_NOW.toISOString(), lastErrorClass: null });
@@ -197,9 +280,14 @@ describe("syncConnection (Gmail)", () => {
     expect(first.run).toMatchObject({ status: "completed", signalsIngested: 1 });
     expect((await runtime.connections.get(TENANT, row.id))!.syncCursor).toBe("1600");
 
-    const again = await syncConnection(syncDeps(fakeFetch(handlers).impl), current, null);
+    const again = await syncConnection(syncDeps(fakeFetch(handlers).impl), current, null, { recordIdle: () => false });
     expect(again.run.signalsIngested).toBe(0);
     expect(again.run.metadata.signalsDuplicate).toBe(1);
+    // A message read again is not idle: it is logged as already received even on an automatic check.
+    expect(again.recorded).toBe(true);
+    const logged = (await runtime.repo.listEvents(TENANT, { limit: 20, stage: "integration" })).filter((e) => e.type === "connector.message_received");
+    expect(logged.map((e) => e.metadata.result)[0]).toBe("already_received");
+    expect(logged[0]).toMatchObject({ status: "skipped", metadata: { subject: "Re: PO-77410" } });
   });
 
   it("refreshes an expired access token before reading", async () => {
@@ -363,6 +451,26 @@ describe("Zoho Inventory", () => {
     const { impl, calls } = fakeFetch([zohoToken("https://attacker.example"), zohoOrgs]);
     await expect(completeConnection(serviceDeps(impl), transaction("zoho_inventory", TENANT, "eu"), "c", "http://localhost/cb")).rejects.toBeInstanceOf(ConnectionError);
     expect(calls.some((c) => c.url.host === "attacker.example")).toBe(false);
+  });
+
+  it("says when the Zoho login has no Inventory organization instead of a generic failure", async () => {
+    const empty: Handler = route(ZOHO_API, "/inventory/v1/organizations", () => ({ body: { code: 0, organizations: [] } }));
+    const { impl } = fakeFetch([zohoToken(), empty]);
+    await expect(completeConnection(serviceDeps(impl), transaction("zoho_inventory", TENANT, "eu"), "c", "http://localhost/cb")).rejects.toMatchObject({
+      reason: "no_organization",
+    });
+  });
+
+  it("keeps Zoho's own error code and message for the server log, without the token", async () => {
+    const refused: Handler = route(ZOHO_API, "/inventory/v1/organizations", () => ({
+      status: 401,
+      body: { code: 57, message: "You are not authorized to perform this operation" },
+    }));
+    const { impl } = fakeFetch([zohoToken(), refused]);
+    const error = await completeConnection(serviceDeps(impl), transaction("zoho_inventory", TENANT, "eu"), "c", "http://localhost/cb").catch((e) => e);
+    expect(error).toMatchObject({ reason: "identity_failed", errorClass: "authorization_denied" });
+    expect(error.detail).toBe("HTTP 401 · 57: You are not authorized to perform this operation");
+    expect(error.detail).not.toContain("1000.ZOHO");
   });
 
   it("imports purchase orders, items and stock with provenance, skipping unsupported units", async () => {

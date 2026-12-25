@@ -24,10 +24,10 @@ import {
   type TokenResponse,
 } from "./oauth";
 import type { OAuthClientResolver } from "./oauth-clients";
-import { gmailAdapter } from "./providers/gmail";
+import { gmailAdapter, sanitizeLabel } from "./providers/gmail";
 import type { ConnectableProviderId } from "./providers/registry";
 import type { ProviderAdapter } from "./providers/types";
-import { zohoInventoryAdapter } from "./providers/zoho-inventory";
+import { zohoInventoryAdapter, ZohoNoOrganizationError } from "./providers/zoho-inventory";
 
 export const ADAPTERS: Record<ConnectableProviderId, ProviderAdapter> = {
   gmail: gmailAdapter,
@@ -37,11 +37,26 @@ export const ADAPTERS: Record<ConnectableProviderId, ProviderAdapter> = {
 /** Refresh access tokens this long before they expire. */
 const REFRESH_MARGIN_MS = 60_000;
 
+function fetchDetail(error: unknown): string | null {
+  if (!(error instanceof AdapterFetchError)) return error instanceof Error ? error.name : null;
+  return [error.httpStatus ? `HTTP ${error.httpStatus}` : null, error.providerDetail].filter(Boolean).join(" · ") || null;
+}
+
 export class ConnectionError extends Error {
   constructor(
-    readonly reason: "unconfigured" | "scope_denied" | "exchange_failed" | "identity_failed" | "not_found" | "revoked" | "token_unavailable",
+    readonly reason:
+      | "unconfigured"
+      | "scope_denied"
+      | "exchange_failed"
+      | "identity_failed"
+      | "no_organization"
+      | "not_found"
+      | "revoked"
+      | "token_unavailable",
     message: string,
     readonly errorClass: ErrorClass = "validation_error",
+    /** HTTP status and provider error code/message, for server logs only. */
+    readonly detail: string | null = null,
   ) {
     super(message);
     this.name = "ConnectionError";
@@ -153,7 +168,7 @@ export async function completeConnection(
       ...(provider === "gmail" ? { code_verifier: transaction.verifier } : {}),
     }, deps.fetchImpl);
   } catch (error) {
-    throw new ConnectionError("exchange_failed", "The provider did not accept the authorization.", error instanceof AdapterFetchError ? error.errorClass : "internal_error");
+    throw new ConnectionError("exchange_failed", "The provider did not accept the authorization.", error instanceof AdapterFetchError ? error.errorClass : "internal_error", fetchDetail(error));
   }
 
   const scopes = grantedScopes(provider, token);
@@ -173,7 +188,10 @@ export async function completeConnection(
   try {
     identity = await ADAPTERS[provider].identify({ accessToken: token.access_token, apiBase, fetchImpl: deps.fetchImpl, now });
   } catch (error) {
-    throw new ConnectionError("identity_failed", "Could not read the connected account.", error instanceof AdapterFetchError ? error.errorClass : "internal_error");
+    if (error instanceof ZohoNoOrganizationError) {
+      throw new ConnectionError("no_organization", "The Zoho account has no Inventory organization.", "validation_error", fetchDetail(error));
+    }
+    throw new ConnectionError("identity_failed", "Could not read the connected account.", error instanceof AdapterFetchError ? error.errorClass : "internal_error", fetchDetail(error));
   }
 
   const existing = await deps.connections.findActiveByAccount(transaction.tenantId, provider, identity.accountLabel);
@@ -329,6 +347,64 @@ function classify(error: unknown): { errorClass: ErrorClass; httpStatusClass: Co
 
 export interface SyncResult {
   run: ConnectorRunRow;
+  /** False when the run was idle and `recordWhen` asked for it not to be written (automatic checks). */
+  recorded: boolean;
+}
+
+/** What happened to one message or record a sync read. Shown in the Integrations activity log. */
+export type MessageResult =
+  | "case_opened"
+  | "case_updated"
+  | "needs_information"
+  | "held_for_review"
+  | "not_relevant"
+  | "already_received"
+  | "rejected"
+  | "investigation_failed";
+
+const MESSAGE_STATUS: Record<MessageResult, EventDraft["status"]> = {
+  case_opened: "completed",
+  case_updated: "completed",
+  needs_information: "waiting",
+  held_for_review: "waiting",
+  not_relevant: "skipped",
+  already_received: "skipped",
+  rejected: "failed",
+  investigation_failed: "failed",
+};
+
+export interface SyncOptions {
+  /**
+   * Decides whether a completed run that read nothing new is written (run row and events). Automatic checks use
+   * this to avoid a log line per minute; failures and runs that read messages are always written.
+   */
+  recordIdle?: (summary: { labelFound: boolean }) => boolean;
+}
+
+const subjectOf = (label: string) => (label.length > 100 ? `${label.slice(0, 97)}...` : label);
+
+async function messageResult(deps: SyncDeps, tenantId: string, result: Awaited<ReturnType<typeof ingestAndInvestigate>>): Promise<MessageResult> {
+  if (result.outcome.kind === "rejected") return "rejected";
+  if (result.outcome.kind === "duplicate") return "already_received";
+  const investigation = result.investigation;
+  if (!investigation) return "investigation_failed";
+  const requests = deps.pipeline.investigation.information?.requests;
+  switch (investigation.status) {
+    case "created":
+    case "updated": {
+      const open = requests && investigation.caseId ? await requests.findOpen(tenantId, { caseId: investigation.caseId }) : null;
+      if (open) return "needs_information";
+      return investigation.status === "created" ? "case_opened" : "case_updated";
+    }
+    case "held": {
+      const open = requests ? await requests.findOpen(tenantId, { signalId: result.outcome.signalId }) : null;
+      return open ? "needs_information" : "held_for_review";
+    }
+    case "skipped":
+      return investigation.caseId ? "case_updated" : "not_relevant";
+    case "failed":
+      return "investigation_failed";
+  }
 }
 
 /**
@@ -336,20 +412,26 @@ export interface SyncResult {
  * provenance, and sends each signal through the same validated ingest pipeline as the ingest API. Failures are
  * recorded on the run and the connection, never reported as success.
  */
-export async function syncConnection(deps: SyncDeps, row: ConnectionRow, actorUserId: string | null): Promise<SyncResult> {
+export async function syncConnection(
+  deps: SyncDeps,
+  row: ConnectionRow,
+  actorUserId: string | null,
+  options: SyncOptions = {},
+): Promise<SyncResult> {
   const runId = `RUN-${randomUUID().replace(/-/g, "").slice(0, 16)}`;
   const correlationId = `corr-${runId}`;
   const startedAt = nowOf(deps);
   const started = Date.now();
-  await emit(deps, row.tenantId, [
-    eventDraft("connector.poll_started", "completed", correlationId, startedAt.toISOString(), null, {
-      connector: row.provider,
-      connectionId: row.id,
-      runId,
-    }),
-  ]);
+  const startedEvent = eventDraft("connector.poll_started", "completed", correlationId, startedAt.toISOString(), null, {
+    connector: row.provider,
+    connectionId: row.id,
+    runId,
+  });
 
   let run: ConnectorRunRow;
+  let idle = false;
+  let labelFound = true;
+  const messageEvents: EventDraft[] = [];
   try {
     if (row.status === "revoked") throw new ConnectionError("revoked", "The connection was disconnected.", "authorization_denied");
     const token = await accessTokenFor(deps, row);
@@ -372,7 +454,23 @@ export async function syncConnection(deps: SyncDeps, row: ConnectionRow, actorUs
       if (result.outcome.kind === "accepted") accepted += 1;
       else if (result.outcome.kind === "duplicate") duplicates += 1;
       else rejected += 1;
+      const outcome = await messageResult(deps, row.tenantId, result);
+      const caseId = result.investigation?.caseId ?? null;
+      messageEvents.push({
+        ...eventDraft("connector.message_received", MESSAGE_STATUS[outcome], correlationId, nowOf(deps).toISOString(), null, {
+          connector: row.provider,
+          connectionId: row.id,
+          runId,
+          subject: subjectOf(signal.label),
+          result: outcome,
+          ...(caseId ? { caseId } : {}),
+        }),
+        signalId: result.outcome.signalId,
+        caseId,
+      });
     }
+    labelFound = batch.metadata.labelFound !== false;
+    idle = batch.signals.length === 0 && upserted.inserted === 0 && upserted.updated === 0;
 
     const at = nowOf(deps).toISOString();
     run = {
@@ -421,17 +519,31 @@ export async function syncConnection(deps: SyncDeps, row: ConnectionRow, actorUs
     logEvent("warn", "connector.sync.failed", { provider: row.provider, connectionId: row.id, errorClass });
   }
 
+  if (run.status === "completed" && idle && options.recordIdle && !options.recordIdle({ labelFound })) {
+    return { run, recorded: false };
+  }
+
+  const summary: Record<string, string | number | boolean> = { connector: row.provider, connectionId: row.id, runId, signalsIngested: run.signalsIngested };
+  for (const key of ["messages", "notSupply", "labelFound", "unreadable", "signalsDuplicate", "signalsRejected", "recordsInserted", "recordsUpdated"] as const) {
+    const value = run.metadata[key];
+    if (typeof value === "number" || typeof value === "boolean") summary[key] = value;
+  }
+  if (row.provider === "gmail") summary.label = typeof run.metadata.label === "string" ? run.metadata.label : sanitizeLabel(row.settings.label);
+  summary.trigger = actorUserId ? "manual" : "automatic";
+
   await deps.integrations.insertConnectorRun(run);
   await emit(deps, row.tenantId, [
+    startedEvent,
+    ...messageEvents,
     eventDraft(
       run.status === "completed" ? "connector.poll_completed" : "connector.poll_failed",
       run.status === "completed" ? "completed" : "failed",
       correlationId,
       run.at,
       run.durationMs,
-      { connector: row.provider, connectionId: row.id, runId, signalsIngested: run.signalsIngested },
+      summary,
       run.errorClass,
     ),
   ]);
-  return { run };
+  return { run, recorded: true };
 }

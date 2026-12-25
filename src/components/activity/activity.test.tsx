@@ -4,7 +4,9 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { fixtureActivity } from "@/test/fixture-views";
 import type { ActivityData } from "@/lib/data";
 import { axeViolations } from "@/test/axe";
+import { ActivityFeed } from "./activity-feed";
 import { EventLog } from "./event-log";
+import { buildActivityFeed } from "./feed";
 import { PipelineStageRail } from "./pipeline-stage-rail";
 
 beforeAll(() => {
@@ -104,5 +106,31 @@ describe("EventLog", () => {
       </>,
     );
     expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe("ActivityFeed", () => {
+  it("shows readable rows with source, message and outcome, and opens the recorded steps", async () => {
+    const user = userEvent.setup();
+    const items = buildActivityFeed(data.events, data.signals);
+    const { container } = render(<ActivityFeed items={items} events={data.events} signals={data.signals} />);
+    const table = screen.getByRole("table", { name: "Activity" });
+    expect(within(table).getByRole("columnheader", { name: /What happened/ })).toBeInTheDocument();
+    expect(within(table).queryByText("signal.received")).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+
+    const sig = data.signals.find((s) => s.id === "SIG-8848")!;
+    await user.click(screen.getAllByRole("button", { name: `Show steps for ${sig.label}` })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("corr-8848")).toBeInTheDocument();
+  });
+
+  it("filters by search text and says how many rows match", async () => {
+    const user = userEvent.setup();
+    const items = buildActivityFeed(data.events, data.signals);
+    render(<ActivityFeed items={items} events={data.events} signals={data.signals} />);
+    await user.type(screen.getByRole("searchbox", { name: "Search activity" }), "zzz-no-match");
+    expect(screen.getByText("Nothing matches these filters.")).toBeInTheDocument();
+    expect(screen.getByText(`0 of ${items.length} items`)).toBeInTheDocument();
   });
 });

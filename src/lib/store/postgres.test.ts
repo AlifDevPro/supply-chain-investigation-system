@@ -21,6 +21,8 @@ import { syntheticBusinessDataset } from "@/test/seed-records";
 import { describeConnectionContract } from "./connection-contract";
 import { describeAssistantContract } from "./assistant-contract";
 import { PostgresAssistantRepository } from "./postgres-assistant";
+import { describeInformationContract } from "./information-contract";
+import { PostgresInformationRequestRepository } from "./postgres-information";
 import { PostgresConnectionRepository } from "./postgres-connections";
 import { describeOrganizationContract } from "./organization-contract";
 import { PostgresOrganizationRepository } from "./postgres-organizations";
@@ -222,7 +224,7 @@ describe("migrations and database guarantees (PGlite)", () => {
     expect(tables.map((t) => t.relname)).toEqual(
       [
         "action_approvals", "action_executions", "ai_extractions", "ai_queries", "api_keys", "case_signals", "cases", "claims", "conflicts",
-        "connector_runs", "evidence_items", "impact_calculations", "integration_connections", "inventory_balances", "inventory_reservations",
+        "connector_runs", "evidence_items", "impact_calculations", "information_requests", "integration_connections", "inventory_balances", "inventory_reservations",
         "investigation_runs", "invitations", "locations", "materials", "organization_ai_settings", "organization_oauth_clients", "outcome_observations", "production_orders", "production_requirements",
         "proposed_actions", "purchase_order_lines", "purchase_orders", "review_decisions", "shipments", "signal_events",
         "signals", "suppliers", "tenants", "tool_calls", "unknowns", "users",
@@ -304,6 +306,23 @@ describeIntegrationContract("postgres (PGlite)", async () => {
   return {
     integrations: new PostgresIntegrationRepository(client),
     ensureTenant: (id) => signals.ensureTenant(id, id),
+    close: () => client.close(),
+  };
+});
+
+describeInformationContract("postgres (PGlite)", async () => {
+  const client = await migratedClient();
+  const signals = new PostgresSignalRepository(client);
+  const investigations = new PostgresInvestigationRepository(client);
+  const governance = new PostgresGovernanceRepository(client);
+  return {
+    requests: new PostgresInformationRequestRepository(client),
+    seed: async (id, signalId) => {
+      await signals.ensureTenant(id, id);
+      await governance.upsertUser(owner(id));
+      await signals.transaction((tx) => tx.insertSignal(makeStored(signalId, id)));
+      await investigations.transaction((tx) => tx.insertCase(makeCase("INV-1", id)));
+    },
     close: () => client.close(),
   };
 });

@@ -62,7 +62,10 @@ export interface ConnectionRepository {
   updateSettings(tenantId: string, id: string, settings: ConnectionSettings, at: string, options?: { resetCursor?: boolean }): Promise<boolean>;
   /** Marks the connection revoked and erases the token ciphertext. Idempotent. */
   revoke(tenantId: string, id: string, at: string): Promise<boolean>;
-  /** Active connections across every organization, oldest sync first (the scheduled poller only). */
+  /**
+   * Connections that are not revoked (active or in error, so a transient failure is retried) across every
+   * organization, never synced first, then oldest sync first. For the scheduled poller only.
+   */
   listActiveForSync(limit: number): Promise<ConnectionRow[]>;
   /** Connections not yet revoked that use the given OAuth app source. */
   countUsingSource(tenantId: string, provider: ConnectableProviderId, source: CredentialSource): Promise<number>;

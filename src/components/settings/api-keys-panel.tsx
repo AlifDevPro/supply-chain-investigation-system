@@ -98,7 +98,7 @@ export function ApiKeysPanel({ keys, canManage }: { keys: ApiKeyView[]; canManag
         {active.length === 0 ? (
           <p className="text-dense text-muted-foreground">No active keys</p>
         ) : (
-          <ul className="divide-y rounded-xl border" aria-label="Active API keys">
+          <ul className="divide-y" aria-label="Active API keys">
             {active.map((k) => (
               <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
                 <div className="min-w-0">

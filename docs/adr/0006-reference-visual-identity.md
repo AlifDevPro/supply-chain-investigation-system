@@ -35,8 +35,8 @@ Option 2.
   `--calm-panel*` (pale blue security panel), plus dark-theme equivalents for each.
 - Surfaces: page sections are `rounded-2xl bg-card shadow-float`; inner tiles are `rounded-xl bg-muted/70`;
   tables sit in `rounded-xl` hairline frames.
-- The AI extraction panel uses the dark teal surface; its values sit on white rows inside it. Integrations'
-  "Secure by default" and Audit's "Security posture" use the pale blue surface.
+- The AI extraction panel uses the dark teal surface; its values sit on white rows inside it. Audit's
+  "Security posture" uses the pale blue surface (Integrations' security facts now sit as chips in its hero).
 - Unchanged: light theme is default, dark theme is fully supported, status is never color alone (icon + text),
   all text pairs are checked by `src/lib/design/contrast.test.ts` (4.5:1 text, 3:1 boundaries) in both themes,
   no fabricated data, no decorative animation.

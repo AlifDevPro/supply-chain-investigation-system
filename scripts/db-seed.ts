@@ -10,6 +10,8 @@
  * When the tenant already has signals, only submissions whose source record id is not stored yet are sent.
  */
 import { createAiConfig } from "@/lib/ai/config";
+import { aiOptIn } from "@/lib/ai/opt-in";
+import { PostgresAssistantRepository } from "@/lib/store/postgres-assistant";
 import { refuseInProduction, tenantArg } from "./tenant-arg";
 import { createPostgresClient } from "@/lib/db/postgres-client";
 import { parseEnv } from "@/lib/env";
@@ -19,6 +21,7 @@ import { PostgresSignalRepository } from "@/lib/store/postgres";
 import { PostgresExtractionRepository } from "@/lib/store/postgres-extractions";
 import { PostgresInvestigationRepository } from "@/lib/store/postgres-investigations";
 import { PostgresGovernanceRepository } from "@/lib/store/postgres-governance";
+import { PostgresInformationRequestRepository } from "@/lib/store/postgres-information";
 import { PostgresBusinessRecordReader, seedBusinessDataset } from "@/lib/store/postgres-records";
 import { demoPasswordsFromEnv, seedDemoUsers } from "@/lib/auth/seed-users";
 
@@ -73,8 +76,18 @@ async function main() {
           signals: repo,
           investigations,
           reader: new PostgresBusinessRecordReader(client),
-          extraction: { signals: repo, extractions: new PostgresExtractionRepository(client), ai },
+          extraction: {
+            signals: repo,
+            extractions: new PostgresExtractionRepository(client),
+            ai,
+            remoteAllowed: aiOptIn({ assistant: new PostgresAssistantRepository(client) }),
+          },
           governance,
+          information: {
+            requests: new PostgresInformationRequestRepository(client),
+            ai,
+            remoteAllowed: aiOptIn({ assistant: new PostgresAssistantRepository(client) }),
+          },
         },
       },
       { include },

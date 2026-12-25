@@ -17,6 +17,7 @@ import { InMemoryOrganizationRepository } from "@/lib/store/memory-organizations
 import { InMemoryConnectionRepository } from "@/lib/store/memory-connections";
 import { createTokenVault } from "@/lib/integrations/crypto";
 import { InMemoryAssistantRepository } from "@/lib/store/memory-assistant";
+import { InMemoryInformationRequestRepository } from "@/lib/store/memory-information";
 
 /** Test-only 32-byte key. Never used outside tests. */
 export const TEST_VAULT_KEY = "0f".repeat(32);
@@ -59,6 +60,7 @@ export async function memoryRuntime(
     vault: createTokenVault(TEST_VAULT_KEY),
     assistant: new InMemoryAssistantRepository(db),
     chatModel: null,
+    informationRequests: new InMemoryInformationRequestRepository(db),
     caseIndex: { openCases: () => investigations.openCaseReferences(tenantId) },
   };
 }

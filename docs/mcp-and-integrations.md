@@ -55,7 +55,7 @@ Other systems can still push signals to `POST /api/signals` with an organization
 
 ## Visualization
 
-- Integrations: provider catalog, connected sources with recorded sync results, activity feed with a 10s poll of persisted rows.
+- Integrations: provider catalog, connected sources with recorded sync results, activity feed of persisted rows updated over the workspace WebSocket.
 - Live Activity: `?filter=integration` shows stage `integration` events only.
 
 No timer-based fake progress percentages.

@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 function Row({ ok, label, value }: { ok: boolean; label: string; value: React.ReactNode }) {
   const Icon = ok ? CheckCircle2 : CircleDashed;
   return (
-    <li className="flex items-center gap-3 rounded-xl border bg-background/60 p-3">
+    <li className="flex items-center gap-3 rounded-xl bg-muted/60 p-3">
       <Icon aria-hidden="true" className={cn("size-5 shrink-0", ok ? "text-status-verified" : "text-text-tertiary")} />
       <div className="min-w-0">
         <p className="text-dense font-medium">{label}</p>
@@ -22,20 +22,28 @@ function Row({ ok, label, value }: { ok: boolean; label: string; value: React.Re
   );
 }
 
-/** Organization opt-in for Ask AI. The server action re-checks the manager role; hiding the button is only UX. */
+const PROVIDER_TEXT: Record<AiStatus["provider"], string> = {
+  none: "Off (AI_PROVIDER=none)",
+  mock: "Mock only (no model for Ask AI)",
+  ollama: "Local model (Ollama, on this server)",
+  openai: "OpenAI (remote)",
+};
+
+/** Organization opt-in for every AI feature. The server action re-checks the manager role; hiding the button is only UX. */
 export function AiSettingsPanel({ status, canManage }: { status: AiStatus; canManage: boolean }) {
   const [state, action, pending] = useActionState<AiSettingActionState, FormData>(setAiEnabledAction, { status: "idle" });
   const enabled = status.enabled;
+  const destination = status.remote ? "sent to OpenAI" : "processed by the local model on this server";
   return (
     <Panel
       id="ai"
-      title="Ask AI"
+      title="AI"
       icon={Sparkles}
-      description="When on, members' questions and the records the assistant looks up for them are sent to OpenAI. The assistant can only read, and only this organization's data."
+      description={`Ask AI, fact extraction and information-request wording use the provider set on the server (AI_PROVIDER). When on, members' questions, signal text and the records the AI looks up are ${destination}. AI can only read, and only this organization's data.`}
     >
       <div className="space-y-4">
-        <ul className="grid gap-2 sm:grid-cols-3" aria-label="Ask AI status">
-          <Row ok={status.configured} label="Server key" value={status.configured ? "set" : "not set"} />
+        <ul className="grid gap-2 sm:grid-cols-3" aria-label="AI status">
+          <Row ok={status.configured} label="Provider" value={PROVIDER_TEXT[status.provider]} />
           <Row ok={status.configured} label="Model" value={<span className="font-mono">{status.model ?? "not set"}</span>} />
           <Row
             ok={enabled}
@@ -59,10 +67,10 @@ export function AiSettingsPanel({ status, canManage }: { status: AiStatus; canMa
             </Button>
             <p className="text-xs text-muted-foreground">
               {!status.configured
-                ? "Set OPENAI_API_KEY and OPENAI_MODEL on the server first."
+                ? "Set AI_PROVIDER=openai (with OPENAI_API_KEY and OPENAI_MODEL) or AI_PROVIDER=ollama (with OLLAMA_MODEL) on the server first."
                 : enabled
-                  ? "Turning off stops all new questions immediately."
-                  : "Questions and looked-up records will be sent to OpenAI."}
+                  ? "Turning off stops all new AI requests immediately."
+                  : `Questions, signal text and looked-up records will be ${destination}.`}
             </p>
           </form>
         ) : (

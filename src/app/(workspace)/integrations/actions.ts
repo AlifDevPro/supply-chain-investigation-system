@@ -3,12 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { recordAccessEvent } from "@/lib/auth/access-events";
 import { canManageOrganization } from "@/lib/auth/roles";
-import { ConnectionError, disconnectConnection, syncConnection } from "@/lib/integrations/connections";
+import { ConnectionError, disconnectConnection } from "@/lib/integrations/connections";
 import { deleteOrgOAuthClient, OAuthAppError, orgOAuthClientSchema, saveOrgOAuthClient } from "@/lib/integrations/oauth-clients";
 import { sanitizeLabel } from "@/lib/integrations/providers/gmail";
 import { isConnectableProvider } from "@/lib/integrations/providers/registry";
 import { logEvent } from "@/lib/log";
-import { connectionServiceDeps, connectionSyncDeps, currentMember, forTenant, getConnectorLimiter, getRuntime } from "@/lib/runtime";
+import { connectionServiceDeps, currentMember, forTenant, getConnectorLimiter, getRuntime } from "@/lib/runtime";
 import type { ConnectorRunView } from "@/components/integrations/types";
 import type { InvestigationEvent } from "@/lib/domain/events";
 
@@ -39,34 +39,6 @@ function refresh() {
   revalidatePath("/integrations");
   revalidatePath("/live-activity");
   revalidatePath("/overview");
-}
-
-export async function syncNow(_prev: IntegrationActionState, formData: FormData): Promise<IntegrationActionState> {
-  try {
-    const actor = await requireManager();
-    if (!actor.ok) return { status: "error", message: actor.message };
-    const id = connectionIdFrom(formData);
-    if (!id) return { status: "error", message: "Unknown connection." };
-    if (!getConnectorLimiter().check(`sync-${actor.userId}`).allowed) {
-      return { status: "error", message: "Too many syncs. Wait a minute and try again." };
-    }
-    const runtime = forTenant((await getRuntime())!, actor.tenantId);
-    const deps = connectionSyncDeps(runtime);
-    if (!deps) return { status: "error", message: "Token encryption is not configured on the server." };
-    const row = await runtime.connections.get(actor.tenantId, id);
-    if (!row || row.status === "revoked") return { status: "error", message: "Connection not found." };
-    const { run } = await syncConnection(deps, row, actor.userId);
-    refresh();
-    if (run.status === "failed") return { status: "error", message: `Sync failed (${run.errorClass ?? "unknown error"}). See the run history.` };
-    const dup = Number(run.metadata.signalsDuplicate ?? 0);
-    return {
-      status: "done",
-      message: `Sync completed: ${run.signalsIngested} new signal(s)${dup ? `, ${dup} already received` : ""}${run.metadata.moreAvailable ? ". More records are waiting; sync again to continue" : ""}.`,
-    };
-  } catch (error) {
-    logEvent("error", "connector.sync.action_failed", { errorClass: error instanceof Error ? error.constructor.name : "unknown" });
-    return { status: "error", message: "The sync could not be run." };
-  }
 }
 
 export async function disconnectSource(_prev: IntegrationActionState, formData: FormData): Promise<IntegrationActionState> {
@@ -171,7 +143,7 @@ export type IntegrationActivitySnapshot = {
   events: InvestigationEvent[];
 };
 
-/** Lightweight snapshot for the Integrations poll, always scoped to the signed-in organization. */
+/** Lightweight snapshot for Integrations activity, always scoped to the signed-in organization. */
 export async function fetchIntegrationActivity(): Promise<IntegrationActivitySnapshot | { error: string }> {
   try {
     const base = await getRuntime();
@@ -181,7 +153,7 @@ export async function fetchIntegrationActivity(): Promise<IntegrationActivitySna
     const runtime = forTenant(base, user.tenantId);
     const [runs, events] = await Promise.all([
       runtime.integrations.listConnectorRuns(user.tenantId, { limit: 20 }),
-      runtime.repo.listEvents(user.tenantId, { limit: 100 }),
+      runtime.repo.listEvents(user.tenantId, { limit: 40, stage: "integration" }),
     ]);
     return {
       asOf: new Date().toISOString(),
@@ -189,7 +161,7 @@ export async function fetchIntegrationActivity(): Promise<IntegrationActivitySna
         id: r.id, connectionId: r.connectionId, connectorId: r.connectorId, status: r.status, at: r.at, durationMs: r.durationMs,
         signalsIngested: r.signalsIngested, errorClass: r.errorClass, httpStatusClass: r.httpStatusClass, metadata: r.metadata,
       })),
-      events: events.filter((e) => e.stage === "integration").slice(0, 30),
+      events,
     };
   } catch {
     return { error: "Activity is unavailable." };

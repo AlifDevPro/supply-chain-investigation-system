@@ -1,216 +1,262 @@
 "use client";
 
-import { useState } from "react";
-import { Panel } from "@/components/common/panel";
+import { useMemo, useState } from "react";
+import { ClipboardList, Clock3, FileText, Gauge, History, Mail, ScanSearch, Workflow } from "lucide-react";
+import { KIND_LABEL, signalSource } from "@/components/activity/feed";
+import { InformationRequestCard } from "@/components/review/information-requests";
 import { EmptyState } from "@/components/states/state-views";
-import { TriageOutcomeBadge } from "@/components/status/triage-outcome-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { AiPanelData } from "@/lib/ai/view";
+import type { Role } from "@/lib/auth/roles";
 import type { InvestigationDetail } from "@/lib/domain";
-import { formatDateTime, humanize } from "@/lib/format";
-import { AiExtractionPanel } from "./ai-extraction-panel";
+import { formatDateTime } from "@/lib/format";
+import type { InformationRequestView } from "@/lib/information/view";
 import { AuditHistory } from "./audit-history";
-import { CaseHeader, type SectionLink } from "./case-header";
+import { CaseHeader } from "./case-header";
+import { CaseSection } from "./case-section";
 import { CaseTimeline } from "./case-timeline";
-import { DeliveryRiskCard } from "./delivery-risk-card";
-import { OperatorAction, type OperatorAvailability } from "./operator-action";
-import { RunHistory } from "./run-history";
-import { ClaimTable } from "./claim-table";
 import { EntityChain } from "./entity-chain";
 import { EvidenceList } from "./evidence-list";
-import { ImpactCalculationCard } from "./impact-calculation-card";
+import { EvidenceTitles } from "./evidence-ref";
+import { ImpactPanel } from "./impact-panel";
+import { OperatorAction, type OperatorAvailability } from "./operator-action";
 import { ProposedActionCard, type ActionControls } from "./proposed-action-card";
 import { SourceExcerptDrawer } from "./source-excerpt-drawer";
-import { UncertaintyPanel } from "./uncertainty-panel";
+import { WhatWeKnow } from "./what-we-know";
 
 const NO_DETAIL_NOTE =
   "Evidence-level detail for this case is not part of the synthetic dataset. Nothing is inferred from its absence: the case may have evidence that this demo does not include.";
 
+type CenterTab = "activity" | "findings" | "impact" | "actions" | "timeline" | "history";
+
 /**
- * The investigation workspace. Left column answers what happened, which claims are verified, what the
- * calculation says, what is uncertain and what is proposed. The right rail holds evidence, the event
- * timeline and the audit history. Below 1024px the rail follows the main column.
+ * Product-details investigation: identity on the left, tabbed activity in the center, related records on the right.
  */
 export function CaseWorkspace({
   detail,
   operator,
-  ai,
   actionControls,
+  request = null,
+  role = "reviewer",
 }: {
   detail: InvestigationDetail;
   operator?: OperatorAvailability;
   actionControls?: Omit<ActionControls, "digest"> & { digests?: Record<string, string> };
-  /** Persisted cases only: AI-extracted candidates for the linked signals. */
-  ai?: AiPanelData;
+  /** The open question for this case, if any. */
+  request?: InformationRequestView | null;
+  role?: Role;
 }) {
   const [openEvidenceId, setOpenEvidenceId] = useState<string | null>(null);
+  const [centerTab, setCenterTab] = useState<CenterTab>("activity");
   const { case: c, sourceSignal: signal, detailAvailable } = detail;
   const openEvidence = detail.evidence.find((e) => e.id === openEvidenceId) ?? null;
+  const titles = useMemo(() => new Map(detail.evidence.map((e) => [e.id, e.title])), [detail.evidence]);
   // Persisted cases carry their run history; fixture cases do not.
   const persisted = detail.runs !== undefined;
   const scope = persisted ? "for this case" : "for this case in the synthetic dataset";
-
-  const sections: SectionLink[] = detailAvailable
-    ? [
-        { id: "claims", label: "Claims" },
-        ...(detail.impact ? [{ id: "impact", label: "Shortage" }] : []),
-        ...(detail.deliveryRisk ? [{ id: "delivery", label: "Delivery risk" }] : []),
-        { id: "uncertainty", label: "Uncertainty" },
-        { id: "entities", label: "Affected entities" },
-        ...(ai ? [{ id: "ai", label: "AI extraction" }] : []),
-        { id: "actions", label: "Proposed actions" },
-        ...(persisted ? [{ id: "runs", label: "Runs" }] : []),
-      ]
-    : [];
+  const linked = detail.linkedSignalIds?.length ?? 0;
 
   return (
-    <div className="space-y-4">
-      <CaseHeader c={c} sections={sections} detailAvailable={detailAvailable} />
+    <EvidenceTitles.Provider value={titles}>
+      <div className="investigation-page type-comfortable">
+        {request ? (
+          <section aria-label="Question for your team">
+            <InformationRequestCard request={request} role={role} persisted={persisted} showCaseLink={false} plain />
+          </section>
+        ) : null}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
-        <div className="min-w-0 space-y-4">
-          <Panel
-            id="what-happened"
-            title="What happened"
-            description={
-              persisted && (detail.linkedSignalIds?.length ?? 0) > 1
-                ? `The signal that opened this case. ${detail.linkedSignalIds!.length} signals are linked in total.`
-                : "The signal that opened this case."
-            }
-          >
-            {signal ? (
-              <div className="space-y-2 text-dense">
-                <p className="text-foreground">{signal.label}</p>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                  <span>{humanize(signal.sourceType)}</span>
-                  <span>{signal.sourceSystem}</span>
-                  <span className="font-mono">{signal.id}</span>
-                  <time dateTime={signal.receivedAt} className="font-mono">
-                    received {formatDateTime(signal.receivedAt)}
-                  </time>
-                  <TriageOutcomeBadge outcome={signal.triageOutcome} />
-                </div>
-                <p className="text-xs text-text-tertiary">
-                  A source message shows what the source reported. It does not prove the reported event happened.
-                </p>
-              </div>
-            ) : (
-              <p className="text-dense text-muted-foreground">No source signal is linked {scope}.</p>
-            )}
-          </Panel>
+        <div className="investigation-board">
+          <CaseHeader
+            c={c}
+            deliveryRisk={detail.deliveryRisk ?? null}
+            detailAvailable={detailAvailable}
+            onOpenTab={(tab) => setCenterTab(tab === "actions" ? "activity" : tab)}
+            actions={persisted && operator?.enabled ? <OperatorAction kind="rerun" id={c.id} availability={operator} /> : null}
+          />
 
-          {detailAvailable ? (
-            <>
-              <Panel id="claims" title="Claims" description="Each claim shows its verification state and the evidence behind it.">
-                <ClaimTable claims={detail.claims} onOpenEvidence={setOpenEvidenceId} />
-              </Panel>
-              {detail.impact ? (
-                <Panel id="impact" title={persisted ? "Shortage calculation" : "Impact calculation"} description="Deterministic, versioned, with its inputs and assumptions.">
-                  <ImpactCalculationCard impact={detail.impact} onOpenEvidence={setOpenEvidenceId} />
-                </Panel>
-              ) : null}
-              {detail.deliveryRisk ? (
-                <Panel id="delivery" title="Delivery risk" description="Expected arrival against the promised date and the open production requirements.">
-                  <DeliveryRiskCard risk={detail.deliveryRisk} onOpenEvidence={setOpenEvidenceId} />
-                </Panel>
-              ) : null}
-              {persisted && !detail.impact && !detail.deliveryRisk ? (
-                <Panel id="impact" title="Impact" description="Deterministic calculations for this case.">
-                  <p className="text-dense text-muted-foreground">
-                    No shortage or delivery-risk calculation was possible: the purchase order, shipment or material named by the linked
-                    signals was not found in the records searched. See the unknowns below.
-                  </p>
-                </Panel>
-              ) : null}
-              <Panel id="uncertainty" title="Conflicts and unknowns" description="What disagrees, and what has not been established.">
-                <UncertaintyPanel conflicts={detail.conflicts} unknowns={detail.unknowns} onOpenEvidence={setOpenEvidenceId} />
-              </Panel>
-              <Panel id="entities" title="Affected entities" description="Verified links are solid; inferred links are dashed and labelled.">
-                <EntityChain nodes={detail.entities.nodes} edges={detail.entities.edges} onOpenEvidence={setOpenEvidenceId} />
-              </Panel>
-              {ai ? (
-                <Panel
-                  id="ai"
-                  title="AI-extracted candidates"
-                  description="Candidate facts the configured AI provider suggested from each linked signal's text, checked against that text. Not used in any calculation, claim or case rule."
-                >
-                  <div className="space-y-3">
-                    {(detail.linkedSignalIds ?? []).map((id) => (
-                      <AiExtractionPanel key={id} signalId={id} extraction={ai.bySignal[id]} configured={ai.configured} />
-                    ))}
-                  </div>
-                </Panel>
-              ) : null}
-              <Panel id="actions" title="Proposed actions" description="Recommendations only. None is approved or executed.">
-                <div className="space-y-3">
-                  {detail.actions.length === 0 ? (
-                    <p className="text-dense text-muted-foreground">
-                      {persisted
-                        ? "No rule-suggested actions from the latest run."
-                        : "No actions are proposed for this case."}
-                    </p>
+          <div className="investigation-main min-w-0">
+            <Tabs value={centerTab} onValueChange={(value) => setCenterTab(value as CenterTab)}>
+              <TabsList variant="line" className="investigation-center-tabs">
+                <TabsTrigger value="activity">Activity</TabsTrigger>
+                <TabsTrigger value="findings">
+                  <ScanSearch aria-hidden="true" />
+                  Findings
+                </TabsTrigger>
+                <TabsTrigger value="impact">
+                  <Gauge aria-hidden="true" />
+                  Impact
+                </TabsTrigger>
+                <TabsTrigger value="actions">
+                  <ClipboardList aria-hidden="true" />
+                  Actions
+                </TabsTrigger>
+                <TabsTrigger value="timeline">
+                  <Clock3 aria-hidden="true" />
+                  Timeline
+                </TabsTrigger>
+                <TabsTrigger value="history">
+                  <History aria-hidden="true" />
+                  History
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="activity" className="space-y-6 pt-5">
+                <CaseSection id="what-happened" title="What happened" icon={Mail}>
+                  {signal ? (
+                    <article className="investigation-card">
+                      <div className="flex items-start gap-3">
+                        <Mail aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-semibold text-foreground">{signal.label}</div>
+                          <div className="mt-1 text-xs leading-5 text-muted-foreground">
+                            {signalSource(signal).name} · {KIND_LABEL[signal.sourceType]} ·{" "}
+                            <time dateTime={signal.receivedAt}>{formatDateTime(signal.receivedAt)}</time>
+                            {linked > 1 ? ` · ${linked} linked` : ""}
+                          </div>
+                          <p className="sr-only">A message shows what the sender reported; it is not proof on its own that it happened.</p>
+                        </div>
+                      </div>
+                    </article>
                   ) : (
-                    detail.actions.map((a) => (
-                      <ProposedActionCard
-                        key={a.id}
-                        action={a}
-                        controls={
-                          actionControls
-                            ? { persisted: actionControls.persisted, role: actionControls.role, digest: actionControls.digests?.[a.id] ?? null }
-                            : undefined
-                        }
-                      />
-                    ))
+                    <p className="text-sm leading-6 text-muted-foreground">No source message is linked {scope}.</p>
                   )}
-                </div>
-              </Panel>
-            </>
-          ) : (
-            <EmptyState title={persisted ? "No completed investigation run" : "No evidence-level detail in this demo"}>
-              {persisted ? "This case has no completed run yet. Failed attempts are listed in the timeline." : NO_DETAIL_NOTE}
-            </EmptyState>
-          )}
-          {persisted ? (
-            <Panel
-              id="runs"
-              title="Investigation runs"
-              description="Each run is an immutable record of what was retrieved and calculated. Newer runs never rewrite older ones."
-            >
-              <div className="space-y-4">
-                {operator ? <OperatorAction kind="rerun" id={c.id} availability={operator} /> : null}
-                <RunHistory runs={detail.runs ?? []} linkedSignalIds={detail.linkedSignalIds ?? []} />
-              </div>
-            </Panel>
-          ) : null}
-        </div>
+                </CaseSection>
 
-        <aside aria-label="Evidence, timeline and audit" className="min-w-0 lg:sticky lg:top-[68px]">
-          <Tabs defaultValue="evidence" className="rounded-2xl bg-card shadow-float">
-            <TabsList className="m-2 grid w-[calc(100%-1rem)] grid-cols-3">
-              <TabsTrigger value="evidence">Evidence{detail.evidence.length > 0 ? ` (${detail.evidence.length})` : ""}</TabsTrigger>
-              <TabsTrigger value="timeline">Timeline</TabsTrigger>
-              <TabsTrigger value="audit">Audit</TabsTrigger>
-            </TabsList>
-            <div className="max-h-[calc(100svh-9rem)] overflow-y-auto p-3 pt-1">
-              <TabsContent value="evidence">
-                {detail.evidence.length === 0 ? (
-                  <p className="text-dense text-muted-foreground">No evidence items are recorded {scope}.</p>
+                {detailAvailable ? (
+                  <CaseSection id="actions" title="Recommended actions" icon={ClipboardList}>
+                    <div className="space-y-3">
+                      {detail.actions.length === 0 ? (
+                        <p className="text-sm leading-6 text-muted-foreground">No action is recommended yet.</p>
+                      ) : (
+                        detail.actions.map((a) => (
+                          <ProposedActionCard
+                            key={a.id}
+                            action={a}
+                            controls={
+                              actionControls
+                                ? { persisted: actionControls.persisted, role: actionControls.role, digest: actionControls.digests?.[a.id] ?? null }
+                                : undefined
+                            }
+                          />
+                        ))
+                      )}
+                      <p className="sr-only">Recommendations only. Nothing happens until a person with the right role approves it.</p>
+                    </div>
+                  </CaseSection>
                 ) : (
-                  <EvidenceList evidence={detail.evidence} onOpen={setOpenEvidenceId} />
+                  <EmptyState title={persisted ? "No completed investigation yet" : "No evidence-level detail in this demo"}>
+                    {persisted ? "This investigation has not completed a run yet. Failed attempts are listed in the timeline." : NO_DETAIL_NOTE}
+                  </EmptyState>
+                )}
+
+                <CaseSection id="activity-history" title="Activity history" icon={Clock3}>
+                  <CaseTimeline events={detail.events} limit={6} />
+                </CaseSection>
+              </TabsContent>
+
+              <TabsContent value="findings" className="pt-5">
+                {detailAvailable ? (
+                  <CaseSection id="what-we-know" title="What we know" icon={ScanSearch}>
+                    <WhatWeKnow claims={detail.claims} conflicts={detail.conflicts} unknowns={detail.unknowns} onOpenEvidence={setOpenEvidenceId} />
+                  </CaseSection>
+                ) : (
+                  <EmptyState title={persisted ? "No completed investigation yet" : "No evidence-level detail in this demo"}>
+                    {persisted ? "This investigation has not completed a run yet. Failed attempts are listed in the timeline." : NO_DETAIL_NOTE}
+                  </EmptyState>
                 )}
               </TabsContent>
-              <TabsContent value="timeline">
-                <CaseTimeline events={detail.events} />
-              </TabsContent>
-              <TabsContent value="audit">
-                <AuditHistory entries={detail.audit} />
-              </TabsContent>
-            </div>
-          </Tabs>
-        </aside>
-      </div>
 
-      <SourceExcerptDrawer evidence={openEvidence} onClose={() => setOpenEvidenceId(null)} />
-    </div>
+              <TabsContent value="impact" className="pt-5">
+                {detailAvailable ? (
+                  <CaseSection id="impact" title="Impact" icon={Gauge}>
+                    {detail.impact || detail.deliveryRisk ? (
+                      <ImpactPanel impact={detail.impact ?? null} risk={detail.deliveryRisk ?? null} onOpenEvidence={setOpenEvidenceId} />
+                    ) : (
+                      <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+                        The impact could not be worked out yet: the purchase order, shipment or material in the message was not found in your records. See
+                        what is still missing above.
+                      </p>
+                    )}
+                  </CaseSection>
+                ) : (
+                  <EmptyState title={persisted ? "No completed investigation yet" : "No evidence-level detail in this demo"}>
+                    {persisted ? "This investigation has not completed a run yet. Failed attempts are listed in the timeline." : NO_DETAIL_NOTE}
+                  </EmptyState>
+                )}
+              </TabsContent>
+
+              <TabsContent value="actions" className="pt-5">
+                <CaseSection id="actions-tab" title="Recommended actions" icon={ClipboardList}>
+                  {detailAvailable ? (
+                    <div className="space-y-3">
+                      {detail.actions.length === 0 ? (
+                        <p className="text-sm leading-6 text-muted-foreground">No action is recommended yet.</p>
+                      ) : (
+                        detail.actions.map((a) => (
+                          <ProposedActionCard
+                            key={a.id}
+                            action={a}
+                            controls={
+                              actionControls
+                                ? { persisted: actionControls.persisted, role: actionControls.role, digest: actionControls.digests?.[a.id] ?? null }
+                                : undefined
+                            }
+                          />
+                        ))
+                      )}
+                    </div>
+                  ) : (
+                    <EmptyState title={persisted ? "No completed investigation yet" : "No evidence-level detail in this demo"}>
+                      {persisted ? "This investigation has not completed a run yet. Failed attempts are listed in the timeline." : NO_DETAIL_NOTE}
+                    </EmptyState>
+                  )}
+                </CaseSection>
+              </TabsContent>
+
+              <TabsContent value="timeline" className="pt-5">
+                <CaseSection id="timeline" title="Timeline" icon={Clock3}>
+                  <CaseTimeline events={detail.events} />
+                </CaseSection>
+              </TabsContent>
+
+              <TabsContent value="history" className="pt-5">
+                <CaseSection id="history" title="History" icon={History}>
+                  <AuditHistory entries={detail.audit} />
+                </CaseSection>
+              </TabsContent>
+            </Tabs>
+          </div>
+
+          <aside aria-label="Related records" className="investigation-related min-w-0">
+            {detailAvailable && detail.entities.nodes.length > 0 ? (
+              <section className="investigation-related-block">
+                <div className="investigation-related-head">
+                  <h2>
+                    <Workflow aria-hidden="true" className="size-4" />
+                    Affected
+                  </h2>
+                </div>
+                <EntityChain nodes={detail.entities.nodes} edges={detail.entities.edges} onOpenEvidence={setOpenEvidenceId} />
+              </section>
+            ) : null}
+
+            <section className="investigation-related-block">
+              <div className="investigation-related-head">
+                <h2>
+                  <FileText aria-hidden="true" className="size-4" />
+                  Sources{detail.evidence.length > 0 ? ` (${detail.evidence.length})` : ""}
+                </h2>
+              </div>
+              {detail.evidence.length === 0 ? (
+                <p className="px-1 text-sm leading-6 text-muted-foreground">No evidence items are recorded {scope}.</p>
+              ) : (
+                <EvidenceList evidence={detail.evidence} onOpen={setOpenEvidenceId} />
+              )}
+            </section>
+          </aside>
+        </div>
+
+        <SourceExcerptDrawer evidence={openEvidence} onClose={() => setOpenEvidenceId(null)} />
+      </div>
+    </EvidenceTitles.Provider>
   );
 }

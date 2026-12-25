@@ -114,6 +114,9 @@ never shown as a confirmed 5,500 m or 5,700 m shortage.
 | `high_impact`, `relevant`, `related_existing` (no persisted match) | create (`origin`) |
 | `uncertain` | **hold** until an operator clicks "Open investigation" |
 
+A team member's answer to an information request is linked to the case it answers regardless of these rules
+(`link_reason = information_answer`, `docs/information-requests.md`).
+
 Open states: everything except resolved, rejected, dismissed, failed and cancelled. The decision is made
 before retrieval and **re-checked inside the write transaction** under a per-tenant advisory lock; if another
 run created or changed the case in between, the attempt is repeated (at most 3 times).

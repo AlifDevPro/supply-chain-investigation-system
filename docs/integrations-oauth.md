@@ -33,22 +33,23 @@ Syncs then fail with `token_unavailable`, each source must be reconnected and ea
 
 ## Which OAuth app is used
 
-There are two kinds of OAuth app, and an organization can use either:
+There are two kinds of OAuth app:
 
 - **Platform app**: the `GOOGLE_CLIENT_*` / `ZOHO_CLIENT_*` values above, set by whoever runs the server. A
-  manager connects in one click.
-- **Organization app**: a manager opens Connect → *Use your own app*, creates an app in the Google Cloud
-  console or Zoho API console, registers the redirect URI shown in the dialog (with a copy button), and pastes
-  the client ID and secret. The secret is encrypted with `INTEGRATIONS_ENCRYPTION_KEY`, bound to the
-  organization and provider (`sci:oauth-client:<tenant>:<provider>` as authenticated data), and is never
-  returned to the browser: the page only shows the last six characters of the client ID.
+  manager connects in one click. This is the only app the Integrations page offers; when it is missing the
+  Connect button is disabled and names the variables the server needs.
+- **Organization app** (backend only): the per-organization app store and its server actions
+  (`saveOAuthApp`, `removeOAuthApp`) remain, so apps saved earlier keep working, but the page no longer has a
+  "Use your own app" form. Saved secrets are encrypted with `INTEGRATIONS_ENCRYPTION_KEY`, bound to the
+  organization and provider (`sci:oauth-client:<tenant>:<provider>` as authenticated data), and never
+  returned to the browser.
 
 Resolution, on the server (`src/lib/integrations/oauth-clients.ts`):
 
 1. When an organization app is saved, it is used. If it cannot be unsealed (for example after a key rotation),
    Connect reports the provider as unconfigured; it does **not** silently switch to the platform app.
 2. Otherwise the platform app is used, if configured.
-3. Otherwise Connect asks the manager to add an organization app.
+3. Otherwise the provider is reported as not configured on the server.
 
 The app that started an authorization is recorded in the signed connect cookie and on the connection
 (`credential_source`). The callback and every later token refresh use exactly that app, so tokens are never
@@ -93,12 +94,28 @@ refused, so a token is never sent to an unexpected domain.
 
 ## What a sync reads
 
-A sync is started by **Sync now** (manager only, rate limited) or by the scheduled job
-`npm run integrations:poll [limit]`, which syncs active connections across organizations, oldest first.
+Syncs ("checks") run automatically. When the Node server starts, `src/instrumentation.ts` starts one
+in-process scheduler (`src/lib/integrations/auto-sync.ts`, rules in `scheduler.ts`) that every
+`CONNECTOR_SYNC_INTERVAL_SECONDS` (default 1, `0` = off, otherwise 1-3600) checks every connection that is
+not revoked, across organizations, never-checked first, then oldest check first, at most 25 per tick, one at a
+time. Ticks never overlap. Zoho Inventory connections are checked at most every 90 seconds whatever
+the interval, because Zoho caps API calls per organization per day (1,000 on the free plan). A connection whose
+last check failed is retried every 10 intervals (at least 5, at most 30 minutes apart) instead of every interval. Each check uses its connection's own organization; the scheduler
+never mixes tenants. If several server processes run, each runs a scheduler; that is safe because ingestion
+deduplicates by source record id, but one process is enough.
+
+An automatic check that reads nothing new only updates the connection's "last checked" time; it writes no
+run row and no events, so the log is not flooded. A missing Gmail label is logged once per process until the
+label appears. Failures and checks that read anything are always written.
+
+There is no manual check button: checking is always automatic. `npm run integrations:poll [limit]` runs one pass from the command line for deployments without a long-running server.
 Each sync reads at most 25 records. Expired access tokens are refreshed with the stored refresh token; a
 refused refresh (`invalid_grant`) marks the connection as needing reconnection.
 
-**Gmail.** Reads messages under one label (default `Suppliers`, changeable per connection; changing it resets
+**Gmail.** Default `INBOX`: reads the inbox but skips the Promotions, Social, Updates and Forums tabs and any
+message without order, supply or logistics wording (`looksSupplyRelated`, deterministic); skipped messages are
+counted as `notSupply` and never stored. Connections created with the earlier default `Suppliers` read the inbox
+the same way while that label does not exist. Any other label reads every message under it (changeable per connection; changing it resets
 the cursor). The first sync looks back 14 days; later syncs follow Gmail's `historyId`. If Gmail reports the
 history cursor expired, the sync re-scans the label. Each message becomes a `supplier_email` signal with:
 subject, received time, and a plain-text excerpt of at most 600 characters with quoted replies removed.
@@ -132,9 +149,17 @@ already imported stay, with their provenance.
 
 Connector activity is persisted as investigation events with stage `integration` (see
 [event-schema.md](event-schema.md)): `connector.connected`, `connector.disconnected`,
-`connector.poll_started`, `connector.poll_completed` and `connector.poll_failed`. Each sync also writes a
-`connector_runs` row. Metadata contains counts, error classes and HTTP status classes only, never tokens,
-message bodies or email addresses beyond the connected account label.
+`connector.poll_started`, `connector.message_received`, `connector.poll_completed` and
+`connector.poll_failed`. Each recorded sync also writes a `connector_runs` row. Metadata contains counts,
+outcomes, error classes and HTTP status classes, never tokens, message bodies or email addresses beyond the
+connected account label.
+
+`connector.message_received` is written once per message or signal a check read, linked to the stored signal
+(and case, if any), with the provider, the message subject (the signal's label, clipped to 100 characters)
+and `result`: `case_opened`, `case_updated`, `needs_information` (an information request is open),
+`held_for_review`, `not_relevant`, `already_received` (duplicate), `rejected` or `investigation_failed`. The
+Integrations activity log turns these into sentences such as: *Gmail "PO-77410 delayed": Received. Opened
+an investigation.* Starting a check is not shown there; it adds nothing on its own.
 
 ## Status wording
 

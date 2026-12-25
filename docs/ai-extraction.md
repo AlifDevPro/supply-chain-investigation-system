@@ -15,9 +15,17 @@ Code: `src/lib/ai/` (provider interface, mock, Ollama adapter, schema, extractio
 | `none` (default) | Nothing | The UI says "AI extraction is off". The rest of the app is unaffected. |
 | `mock` | `MockProvider` | Deterministic regular expressions behind the provider interface. **Not a model**; labelled "mock provider (deterministic, not a model)". For development, tests and demos. |
 | `ollama` | `OllamaProvider` | A local Ollama server at `OLLAMA_BASE_URL` with `OLLAMA_MODEL`. |
+| `openai` | `OpenAiProvider` | Remote, at the fixed `https://api.openai.com` endpoint with `OPENAI_API_KEY` and `OPENAI_MODEL`. **Only for organizations whose manager turned AI on** (Settings → Organization → AI). Otherwise extraction is `disabled` with detail `organization_ai_off` and nothing is sent. |
 
-Extraction has no remote provider (the separate, opt-in Ask AI assistant uses OpenAI; see `docs/ai-assistant.md`). If the configured provider fails, the result is recorded as `unavailable`,
-`timeout` or `invalid_output`. **The app never falls back to another provider**, including the mock.
+`AI_PROVIDER` is the one switch for every AI feature: the same value selects the Ask AI model
+(`docs/ai-assistant.md`) and the wording of information requests (`docs/information-requests.md`). Switching
+between local and OpenAI is a server setting followed by a restart. If the configured provider fails, the result is recorded as `unavailable`,
+`timeout` or `invalid_output`. **The app never falls back to another provider**, including the mock, and never
+from local to OpenAI or back.
+
+With `openai`, strict structured outputs are requested. Schema keywords OpenAI rejects in strict mode
+(`minimum`, `maximum`, `minLength`, `maxLength`) are removed from the hint sent to the model; the same bounds
+are still enforced by the zod schemas below.
 
 Ollama setup:
 
@@ -36,7 +44,8 @@ control secure; the stored results follow the same tenant scope and RLS as other
 
 | Variable | Default | Range |
 | --- | --- | --- |
-| `AI_PROVIDER` | `none` | `none`, `mock`, `ollama` |
+| `AI_PROVIDER` | `none` | `none`, `mock`, `ollama`, `openai` |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | none | required when `AI_PROVIDER=openai` |
 | `OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | loopback only |
 | `OLLAMA_MODEL` | none | required when `AI_PROVIDER=ollama` |
 | `AI_TIMEOUT_MS` | `15000` | 1000-60000, **per attempt** |
@@ -108,7 +117,7 @@ ingest request; the signal and its case are already committed.
 
 ## Storage
 
-`ai_extractions` (migration `0004_ai_extractions.sql`), one row per extraction run (covering all of its attempts), append-only (update and
+`ai_extractions` (migration `0004_ai_extractions.sql`; `0012` adds `openai` to the provider check), one row per extraction run (covering all of its attempts), append-only (update and
 delete are rejected by triggers), tenant-scoped with a composite foreign key to the signal, RLS enabled and
 no privileges for `anon` or `authenticated`. Columns hold the provider, model, prompt version, status,
 failure code, kept fields with quotes, rejected field codes, the comparison, character and token counts,
@@ -130,8 +139,8 @@ The panel is not shown in fixture mode.
 
 ## Limitations
 
-- Only one task (`signal-extraction.v1`) exists; no summaries, classification or recommendations.
-- The live Ollama path is tested against a mocked `fetch`; whether a given local model answers well is
+- Extraction is one task (`signal-extraction.v1`); information-request wording is the only other model task.
+- The live Ollama and OpenAI paths are tested against a mocked `fetch`; whether a given model answers well is
   not measured. Model quality must be evaluated before relying on its suggestions.
 - Token counts come from Ollama's `prompt_eval_count` and `eval_count` when present; there is no cost estimate.
 - Extraction in the ingest request is synchronous; there is no background queue.

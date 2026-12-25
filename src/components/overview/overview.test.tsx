@@ -68,9 +68,10 @@ describe("Overview building blocks", () => {
     expect(list).toHaveTextContent("3");
   });
 
-  it("shows recent signals with their triage outcome as text, including uncertain signals kept for review", () => {
+  it("shows recent signals with their handling as text, including why a signal is held for review", () => {
     render(<RecentSignals signals={data.recentSignals} />);
-    expect(screen.getAllByText("Uncertain, kept for review").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Held for review").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Uncertain").length).toBeGreaterThan(0);
   });
 
   it("shows failed events with the word 'Failed'", () => {

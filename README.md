@@ -882,7 +882,7 @@ These commands were run successfully against the current repository state (Next.
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000
+npm run dev          # http://localhost:3000, including the live WebSocket at /api/live
 npm run lint         # 0 errors; 1 known warning (TanStack Table is not React Compiler compatible)
 npm run typecheck
 npm test
@@ -934,7 +934,10 @@ curl -X POST http://localhost:3000/api/signals \
        "references":{"purchaseOrder":"PO-99001"},"dataMode":"live"}'
 ```
 
-Scheduled syncs of connected sources: `npm run integrations:poll` (for example every 15 minutes from cron).
+Connected sources are checked automatically by the running server every `CONNECTOR_SYNC_INTERVAL_SECONDS`
+(default 1 second; Zoho Inventory at most every 90 seconds because of its daily API limit; `0` turns it off), so nobody has to click anything. Idle checks are not logged; every message a
+check reads is logged on the Integrations page with its outcome. For deployments without a long-running
+server, `npm run integrations:poll` runs one pass (for example from cron).
 
 Development only (all refuse `NODE_ENV=production` where they write synthetic data, and all take the
 organization explicitly): `npm run db:seed -- --tenant <organization-id>` seeds labelled synthetic business
@@ -950,12 +953,12 @@ moves record dates relative to today.
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | for Google sign-in and Gmail | Set both or neither |
 | `ZOHO_CLIENT_ID` / `ZOHO_CLIENT_SECRET` | for Zoho Inventory | Set both or neither |
 | `ENABLE_OPERATOR_ACTIONS` | no (`false`) | Shows "Open investigation" and "Re-run investigation". Still requires a signed-in session |
-| `AI_PROVIDER` | no (`none`) | `none`, `mock` (deterministic, not a model) or `ollama` (local only) |
+| `AI_PROVIDER` | no (`none`) | One switch for all AI: `none`, `mock` (deterministic, not a model), `ollama` (local only) or `openai` (remote, per-organization opt-in) |
 | `OLLAMA_BASE_URL` | no (`http://127.0.0.1:11434`) | Loopback address only |
 | `OLLAMA_MODEL` | when `ollama` | Local model name, e.g. `qwen2.5:3b` |
 | `AI_TIMEOUT_MS` / `AI_MAX_RETRIES` | no (`15000` / `1`) | Per-attempt timeout (1000-60000) and retries (0-2) |
 | `MCP_TOOL_TIMEOUT_MS` | no (`5000`) | Per-tool timeout |
-| `OPENAI_API_KEY` / `OPENAI_MODEL` | for Ask AI | Server-only; set both or neither. Used only by Ask AI, after a manager opts the organization in |
+| `OPENAI_API_KEY` / `OPENAI_MODEL` | when `AI_PROVIDER=openai` | Server-only; set both or neither. Used only after a manager opts the organization in |
 | `OPENAI_TIMEOUT_MS` | no (`30000`) | Per model call, 5000-60000 |
 | `DATABASE_POOL_MAX` | no (`5`) | Connection pool size, 1-20 |
 | `TEST_DATABASE_URL` | no | Runs `src/lib/store/postgres.live.test.ts` against a throwaway schema |
@@ -998,17 +1001,40 @@ ollama pull qwen2.5:3b
 npm run ai:smoke                       # one synthetic extraction; prints counts only, writes nothing
 ```
 
-### 14.11 Ask AI assistant (OpenAI)
+### 14.11 Ask AI assistant (OpenAI or local model)
 
 Details, limits and the data policy are in `docs/ai-assistant.md` (decision: `docs/adr/0007-openai-assistant.md`).
-Members ask questions from the **Ask AI** page or the header prompt (⌘K / Ctrl+K). An OpenAI model answers
-through read-only, organization-scoped lookup tools; charts and tables show only looked-up records. Nothing is
-sent to OpenAI unless the server has `OPENAI_API_KEY` and `OPENAI_MODEL` **and** a manager turned AI on in
-Settings → Organization. Signal extraction is unchanged and never uses OpenAI.
+Members ask questions from the **Ask AI** page or the header prompt (⌘K / Ctrl+K). The model selected by
+`AI_PROVIDER` answers through read-only, organization-scoped lookup tools; charts and tables show only looked-up
+records. `AI_PROVIDER` is one switch for every AI feature (Ask AI, extraction, information-request wording):
+
+| `AI_PROVIDER` | Model | Data leaves the server |
+|---|---|---|
+| `openai` | `OPENAI_MODEL` | yes, only after a manager turns AI on (Settings → Organization) |
+| `ollama` | local `OLLAMA_MODEL` | no |
+| `none` / `mock` | none (mock is extraction only) | no |
 
 ```bash
-npm run db:migrate                     # applies 0011_ai_assistant
-# .env.local: OPENAI_API_KEY=... and OPENAI_MODEL=...; restart npm run dev
+npm run db:migrate                     # applies 0011_ai_assistant and 0012_openai_extraction_provider
+# .env.local, then restart npm run dev:
+#   AI_PROVIDER=openai  OPENAI_API_KEY=...  OPENAI_MODEL=...
+#   or AI_PROVIDER=ollama  OLLAMA_MODEL=qwen2.5:7b
+```
+
+### 14.12 Information requests (questions for the team)
+
+When a supplier delay or shortage report cannot be verified (no purchase order, an order or material not found
+in your records, an unknown supplier, no quantity, tentative wording), the platform asks your team specific
+questions in **Review Queue → Questions for your team** and on the investigation page; the header bell, the
+sidebar count and a pop-up notice show new questions as soon as they are recorded. A supplier email whose problem
+cannot be identified asks "What happened?" and can be marked not supply-related. Details the AI extraction read
+from the message are offered as suggestions the person can fill in and edit. The gaps come from
+rules (`info-gaps.v1`); the configured AI may only reword the questions. An answer is stored as a reported
+signal, linked to the case, and the investigation re-runs. Nothing is sent to suppliers. Details:
+`docs/information-requests.md`.
+
+```bash
+npm run db:migrate                     # applies 0013_information_requests and 0014_information_dismissal
 ```
 
 ---

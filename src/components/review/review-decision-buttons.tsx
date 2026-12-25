@@ -26,10 +26,7 @@ export function ReviewDecisionButtons({
       ? "Acknowledge, request more evidence, or dismiss. The server checks your role."
       : "Your role cannot record a review decision.";
   return (
-    <div className="space-y-2 rounded-xl bg-muted/70 p-3.5">
-      <p className="text-dense font-medium">
-        {item.kind === "case" ? "Case" : "Held signal"} {item.id}
-      </p>
+    <div className="space-y-2">
       <form action={action} className="flex flex-wrap items-center gap-2">
         {item.kind === "case" ? <input type="hidden" name="caseId" value={item.id} /> : null}
         {item.signalId ? <input type="hidden" name="signalId" value={item.signalId} /> : null}

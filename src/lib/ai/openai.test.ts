@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { OPENAI_CHAT_URL, OpenAiChatModel } from "./openai";
-import { AiOutputError, AiTimeoutError, AiUnavailableError } from "./provider";
+import { EXTRACTION_JSON_SCHEMA, EXTRACTION_PROMPT_VERSION } from "./extraction-schema";
+import { OPENAI_CHAT_URL, OpenAiChatModel, OpenAiProvider, toStrictSchema } from "./openai";
+import { AiOutputError, AiTimeoutError, AiUnavailableError, type GenerateJsonRequest } from "./provider";
 import type { ChatTurnRequest } from "./chat";
 
 const KEY = "sk-test-0123456789abcdefghij";
@@ -84,5 +85,46 @@ describe("OpenAiChatModel", () => {
     await expect(
       new OpenAiChatModel(KEY, "m", fetchImpl as unknown as typeof fetch).turn(request({ signal: controller.signal })),
     ).rejects.toBeInstanceOf(AiTimeoutError);
+  });
+});
+
+describe("OpenAiProvider (extraction)", () => {
+  const extraction = (): GenerateJsonRequest => ({
+    task: EXTRACTION_PROMPT_VERSION,
+    system: "sys",
+    user: "msg",
+    jsonSchema: EXTRACTION_JSON_SCHEMA,
+    maxOutputTokens: 400,
+    signal: new AbortController().signal,
+  });
+
+  it("is remote and sends a strict schema without the keywords strict mode rejects", async () => {
+    const fetchImpl = vi.fn(async () => json({ choices: [{ message: { content: '{"delayDays":null}' } }], usage: { prompt_tokens: 7, completion_tokens: 2 } }));
+    const provider = new OpenAiProvider(KEY, "gpt-test", fetchImpl as unknown as typeof fetch);
+    expect(provider).toMatchObject({ kind: "openai", remote: true, label: "OpenAI (gpt-test)" });
+    const res = await provider.generateJson(extraction());
+    expect(res).toEqual({ text: '{"delayDays":null}', usage: { inputTokens: 7, outputTokens: 2 } });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe(OPENAI_CHAT_URL);
+    const body = JSON.parse(String(init.body));
+    expect(body.response_format.json_schema).toMatchObject({ name: "signal-extraction_v1", strict: true });
+    expect(JSON.stringify(body.response_format.json_schema.schema)).not.toMatch(/"(minimum|maximum|maxLength)"/);
+    expect(body.tools).toBeUndefined();
+  });
+
+  it("maps refusals and HTTP failures to provider errors", async () => {
+    const refusal = vi.fn(async () => json({ choices: [{ message: { content: null, refusal: "no" } }] }));
+    await expect(new OpenAiProvider(KEY, "m", refusal as unknown as typeof fetch).generateJson(extraction())).rejects.toBeInstanceOf(AiOutputError);
+    const limited = vi.fn(async () => json({}, 429));
+    const error = await new OpenAiProvider(KEY, "m", limited as unknown as typeof fetch).generateJson(extraction()).catch((e) => e);
+    expect(error).toBeInstanceOf(AiUnavailableError);
+    expect(error.message).toBe("rate_limited");
+  });
+
+  it("strips only unsupported keywords, recursively", () => {
+    expect(toStrictSchema({ type: "object", properties: { a: { type: "integer", minimum: 1, maximum: 3, enum: [1, 2] } } })).toEqual({
+      type: "object",
+      properties: { a: { type: "integer", enum: [1, 2] } },
+    });
   });
 });

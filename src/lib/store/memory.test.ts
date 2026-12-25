@@ -2,7 +2,7 @@ import { syntheticBusinessDataset } from "@/test/seed-records";
 import { InMemoryExtractionRepository, InMemoryInvestigationRepository, InMemorySignalRepository, MemoryDb } from "./memory";
 import { describeExtractionContract } from "./extraction-contract";
 import { InMemoryBusinessRecordReader } from "./memory-records";
-import { describeSignalRepositoryContract, TENANT_A } from "./contract";
+import { describeSignalRepositoryContract, makeStored, TENANT_A } from "./contract";
 import { describeInvestigationContract } from "./investigation-contract";
 import { describeCatalogContract } from "./catalog-contract";
 import { describeGovernanceContract } from "./governance-contract";
@@ -13,6 +13,8 @@ import { makeCase } from "./investigation-contract";
 import { describeConnectionContract } from "./connection-contract";
 import { describeAssistantContract } from "./assistant-contract";
 import { InMemoryAssistantRepository } from "./memory-assistant";
+import { describeInformationContract } from "./information-contract";
+import { InMemoryInformationRequestRepository } from "./memory-information";
 import { InMemoryConnectionRepository } from "./memory-connections";
 import { describeOrganizationContract } from "./organization-contract";
 import { InMemoryOrganizationRepository } from "./memory-organizations";
@@ -76,6 +78,22 @@ describeConnectionContract("in-memory", async () => {
     ensureTenantWithUser: async (id) => {
       await signals.ensureTenant(id, id);
       await governance.upsertUser(owner(id));
+    },
+  };
+});
+
+describeInformationContract("in-memory", async () => {
+  const db = new MemoryDb();
+  const signals = new InMemorySignalRepository(db);
+  const investigations = new InMemoryInvestigationRepository(db);
+  const governance = new InMemoryGovernanceRepository(db);
+  return {
+    requests: new InMemoryInformationRequestRepository(db),
+    seed: async (id, signalId) => {
+      await signals.ensureTenant(id, id);
+      await governance.upsertUser(owner(id));
+      await signals.transaction((tx) => tx.insertSignal(makeStored(signalId, id)));
+      await investigations.transaction((tx) => tx.insertCase(makeCase("INV-1", id)));
     },
   };
 });

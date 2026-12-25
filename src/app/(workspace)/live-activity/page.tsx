@@ -1,23 +1,30 @@
 import type { Metadata } from "next";
+import { ActivityFeed } from "@/components/activity/activity-feed";
+import { ActivityFlowLive } from "@/components/activity/activity-flow-live";
 import { EventLog } from "@/components/activity/event-log";
+import { buildActivityFeed } from "@/components/activity/feed";
+import { buildActivityFlow } from "@/components/activity/flow";
 import { PipelineStageRail } from "@/components/activity/pipeline-stage-rail";
 import { PageHeader } from "@/components/common/page-header";
 import { Panel } from "@/components/common/panel";
-import { ConnectionStatus } from "@/components/provenance/connection-status";
-import { FreshnessIndicator } from "@/components/provenance/freshness-indicator";
 import { DataErrorView } from "@/components/states/data-error-view";
-import { EmptyState, StaleDataBanner } from "@/components/states/state-views";
+import { StaleDataBanner } from "@/components/states/state-views";
 import { ConnectSourcesEmpty } from "@/components/states/connect-sources-empty";
 import { getActivityData, getOperatorAvailability, viewerCanManage } from "@/lib/data";
 import { settle } from "@/lib/data/settle";
+import { getSessionRuntime } from "@/lib/runtime";
+import type { FlowAccount } from "@/components/activity/flow";
 
 export const metadata: Metadata = { title: "Live Activity" };
 
 const DESCRIPTION =
-  "The recorded lifecycle of each signal, one event per processing step, with server timestamps and measured durations. These are persisted events read when the page loaded, not a live stream: reload to see new ones. A stage counts as reached only if an event for it exists.";
+  "Every message and update the platform received, where it came from and what happened to it. The page updates when a new event is recorded.";
 
-function loadedAt(iso: string) {
-  return `loaded ${new Date(iso).toISOString().slice(11, 16)} UTC`;
+/** Connected accounts for this organization. */
+async function flowAccounts(): Promise<FlowAccount[]> {
+  const rt = await getSessionRuntime();
+  const connections = await rt.connections.list(rt.tenantId, { limit: 50 });
+  return connections.filter((c) => c.status !== "revoked").map((c) => ({ provider: c.provider, name: c.accountLabel }));
 }
 
 export default async function LiveActivityPage({
@@ -26,9 +33,8 @@ export default async function LiveActivityPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const filter = typeof params.filter === "string" ? params.filter : null;
-  const integrationOnly = filter === "integration";
-  const [result, canManage] = await Promise.all([settle(getActivityData()), viewerCanManage()]);
+  const technical = params.view === "technical";
+  const [result, canManage, accounts] = await Promise.all([settle(getActivityData()), viewerCanManage(), flowAccounts()]);
 
   if (!result.ok) {
     return (
@@ -39,72 +45,39 @@ export default async function LiveActivityPage({
     );
   }
 
-  const { freshness, events: allEvents, stages, signals, mode, ai } = result.data;
-  const events = integrationOnly ? allEvents.filter((e) => e.stage === "integration") : allEvents;
+  const { freshness, events, stages, signals, ai } = result.data;
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Live Activity"
-        description={DESCRIPTION}
-        actions={
-          <>
-            <ConnectionStatus
-              state={freshness.stale ? "stale" : mode === "persisted snapshot" ? "snapshot" : "connected"}
-              detail={loadedAt(freshness.asOf)}
-            />
-            <FreshnessIndicator asOf={freshness.asOf} source={freshness.source} stale={freshness.stale} />
-          </>
-        }
-      />
-      <nav aria-label="Event filter" className="inline-flex gap-1 rounded-lg bg-muted p-1 text-xs font-medium">
-        <a
-          href="/live-activity"
-          aria-current={!integrationOnly ? "page" : undefined}
-          className={!integrationOnly ? "rounded-md bg-card px-3 py-1 text-foreground shadow-sm" : "rounded-md px-3 py-1 text-muted-foreground hover:text-foreground"}
-        >
-          All stages
-        </a>
-        <a
-          href="/live-activity?filter=integration"
-          aria-current={integrationOnly ? "page" : undefined}
-          className={integrationOnly ? "rounded-md bg-card px-3 py-1 text-foreground shadow-sm" : "rounded-md px-3 py-1 text-muted-foreground hover:text-foreground"}
-        >
-          Integrations &amp; MCP
-        </a>
-      </nav>
+      <PageHeader title="Live Activity" description={DESCRIPTION} />
       {freshness.stale ? <StaleDataBanner>{freshness.note}</StaleDataBanner> : null}
 
-      {allEvents.length === 0 ? (
-        <ConnectSourcesEmpty title="No signals received yet" canManage={canManage}>
-          Signals from your mailbox, ERP or the ingest API appear here, step by step.
+      {events.length === 0 && signals.length === 0 ? (
+        <ConnectSourcesEmpty title="Nothing received yet" canManage={canManage}>
+          Messages from your mailbox, ERP or the ingest API appear here with what happened to each one.
         </ConnectSourcesEmpty>
-      ) : events.length === 0 ? (
-        <EmptyState title={integrationOnly ? "No integration events recorded" : "No events recorded"}>
-          {integrationOnly
-            ? "Run Sync now on a connection, then reload."
-            : "Each processing step appears here when signals arrive."}
-        </EmptyState>
+      ) : technical ? (
+        <>
+          <Panel
+            title="Pipeline stages"
+            description="Signals and cases whose latest event at each stage has the status shown. Counts are recorded events, not progress."
+          >
+            <PipelineStageRail summary={stages} />
+          </Panel>
+          <Panel title="Event log" description="One recorded event per processing step, newest first, with server timestamps and measured durations." bodyClassName="p-3">
+            <EventLog events={events} signals={signals} operator={getOperatorAvailability()} ai={ai} />
+          </Panel>
+        </>
       ) : (
         <>
-          {!integrationOnly ? (
-            <Panel
-              title="Pipeline stages"
-              description="Signals and cases whose latest event at each stage has the status shown. Counts are recorded events, not progress."
-            >
-              <PipelineStageRail summary={stages} />
-            </Panel>
-          ) : null}
+          <ActivityFlowLive initial={buildActivityFlow(signals, accounts)} />
           <Panel
-            title={integrationOnly ? "Integration event log" : "Event log"}
-            description={
-              integrationOnly
-                ? "Tool and connector events only. A call appears as completed stages only when those events were persisted."
-                : "Newest first. Open a trace to see every recorded step for one signal."
-            }
+            title="Activity"
+            description="Newest first. Open Steps to see each recorded processing step behind a row."
+            className="shadow-none"
             bodyClassName="p-3"
           >
-            <EventLog events={events} signals={signals} operator={getOperatorAvailability()} ai={ai} />
+            <ActivityFeed items={buildActivityFeed(events, signals)} events={events} signals={signals} operator={getOperatorAvailability()} ai={ai} />
           </Panel>
         </>
       )}

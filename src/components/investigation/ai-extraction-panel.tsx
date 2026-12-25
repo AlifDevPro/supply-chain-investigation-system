@@ -79,7 +79,7 @@ export function AiExtractionPanel({
         {heading}
         <p className="text-dense text-ink-panel-muted">
           {configured
-            ? "No extraction is recorded for this signal. It may not be eligible (duplicate, irrelevant or rejected), or it was stored before extraction was configured."
+            ? "No extraction is recorded for this signal. It may not be eligible (duplicate, irrelevant or rejected), it was stored before extraction was configured, or AI is off for this organization."
             : "AI extraction is off (AI_PROVIDER=none). No model was called for this signal."}
         </p>
       </section>

@@ -59,6 +59,7 @@ const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v
 /** Adapter for a local Ollama server (`POST /api/chat`, non-streaming, JSON-schema constrained output). */
 export class OllamaProvider implements AiProvider {
   readonly kind = "ollama" as const;
+  readonly remote = false;
   readonly label: string;
 
   constructor(

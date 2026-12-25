@@ -25,8 +25,11 @@ const envSchema = z
     GOOGLE_CLIENT_SECRET: z.string().min(10).max(200).optional(),
     /** Optional pool size (1-20). Lower it if the database pooler limits client connections. */
     DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(20).default(5),
-    /** AI fact extraction. `none` is an explicit "AI off" state; there is no remote provider. */
-    AI_PROVIDER: z.enum(["none", "mock", "ollama"]).default("none"),
+    /**
+     * One switch for every AI feature (extraction, Ask AI, information-request wording). `none` is an explicit
+     * "AI off" state. `openai` is remote and still needs each organization's opt-in; `ollama` stays on this machine.
+     */
+    AI_PROVIDER: z.enum(["none", "mock", "ollama", "openai"]).default("none"),
     OLLAMA_BASE_URL: z.string().default("http://127.0.0.1:11434"),
     OLLAMA_MODEL: z.string().trim().min(1).max(100).optional(),
     AI_TIMEOUT_MS: z.coerce.number().int().min(1000).max(60_000).default(15_000),
@@ -44,7 +47,16 @@ const envSchema = z
     ZOHO_CLIENT_ID: z.string().min(10).max(200).optional(),
     ZOHO_CLIENT_SECRET: z.string().min(10).max(200).optional(),
     /**
-     * Optional OpenAI key for the Ask AI assistant (remote provider). Organizations must still opt in before any of
+     * How often the server checks connected sources for new mail and records, in seconds. 0 turns automatic
+     * checking off (sources then only sync with `npm run integrations:poll`).
+     */
+    CONNECTOR_SYNC_INTERVAL_SECONDS: z.coerce
+      .number()
+      .int()
+      .refine((n) => n >= 0 && n <= 3600, "CONNECTOR_SYNC_INTERVAL_SECONDS must be between 0 and 3600")
+      .default(1),
+    /**
+     * OpenAI key and model, used only when AI_PROVIDER=openai (remote). Organizations must still opt in before any of
      * their data is sent. Never expose to the browser.
      */
     OPENAI_API_KEY: z.string().min(20).max(400).regex(/^\S+$/, "OPENAI_API_KEY must not contain spaces").optional(),
@@ -75,6 +87,9 @@ const envSchema = z
         path: ["OPENAI_API_KEY"],
         message: "OPENAI_API_KEY and OPENAI_MODEL must both be set, or both left blank",
       });
+    }
+    if (env.AI_PROVIDER === "openai" && (!env.OPENAI_API_KEY || !env.OPENAI_MODEL)) {
+      ctx.addIssue({ code: "custom", path: ["OPENAI_API_KEY"], message: "OPENAI_API_KEY and OPENAI_MODEL are required when AI_PROVIDER=openai" });
     }
     if (env.AI_PROVIDER === "ollama") {
       if (!env.OLLAMA_MODEL) {
@@ -117,6 +132,7 @@ export function parseEnv(source: Record<string, string | undefined>): AppEnv {
     INTEGRATIONS_ENCRYPTION_KEY: blank(source.INTEGRATIONS_ENCRYPTION_KEY),
     ZOHO_CLIENT_ID: blank(source.ZOHO_CLIENT_ID),
     ZOHO_CLIENT_SECRET: blank(source.ZOHO_CLIENT_SECRET),
+    CONNECTOR_SYNC_INTERVAL_SECONDS: blank(source.CONNECTOR_SYNC_INTERVAL_SECONDS),
     OPENAI_API_KEY: blank(source.OPENAI_API_KEY),
     OPENAI_MODEL: blank(source.OPENAI_MODEL),
     OPENAI_TIMEOUT_MS: blank(source.OPENAI_TIMEOUT_MS),

@@ -2,9 +2,9 @@
 
 import { Info } from "lucide-react";
 import { formatDateTime } from "@/lib/format";
-import { STATUS_TONE_CLASS } from "@/components/status/chip";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { HUE_TILE, type Hue } from "@/components/status/hue";
 
 export type MetricDefinition = {
   /** How the number is calculated. */
@@ -21,7 +21,7 @@ function SplitBar({ verified, provisional }: { verified: number; provisional: nu
   if (total === 0) return <div aria-hidden="true" className="h-1.5 rounded-full bg-muted" />;
   return (
     <div aria-hidden="true" className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-muted">
-      {verified > 0 ? <span className="h-full rounded-full bg-linear-to-r from-primary to-primary/70" style={{ width: `${(verified / total) * 100}%` }} /> : null}
+      {verified > 0 ? <span className="h-full rounded-full bg-primary" style={{ width: `${(verified / total) * 100}%` }} /> : null}
       {provisional > 0 ? (
         <span
           className="h-full rounded-full bg-[repeating-linear-gradient(135deg,var(--primary)_0_3px,transparent_3px_6px)] opacity-45"
@@ -43,9 +43,9 @@ export function MetricCard({
   qualifier,
   definition,
   asOf,
-  tone = "default",
   icon,
   split,
+  hue = "blue",
   className,
 }: {
   label: string;
@@ -54,18 +54,18 @@ export function MetricCard({
   qualifier: string;
   definition: MetricDefinition;
   asOf: string;
-  tone?: "default" | "attention";
   /** A rendered icon element (e.g. `<FolderSearch />`); elements, unlike components, can cross the server boundary. */
   icon?: React.ReactElement;
   /** When present, draws the verified/provisional split (solid vs hatched). */
   split?: { verified: number; provisional: number };
+  /** Icon color. */
+  hue?: Hue;
   className?: string;
 }) {
   return (
     <Collapsible
       className={cn(
-        "flex min-w-0 flex-col gap-3 rounded-2xl bg-card p-5 shadow-float",
-        tone === "attention" && "bg-linear-to-br from-primary-subtle/80 to-card",
+        "flex min-w-0 flex-col gap-2 rounded-xl bg-card p-5 shadow-float",
         className,
       )}
     >
@@ -76,13 +76,13 @@ export function MetricCard({
               aria-hidden="true"
               className={cn(
                 "inline-flex size-6 shrink-0 items-center justify-center rounded-full [&_svg]:size-3.5",
-                STATUS_TONE_CLASS[tone === "attention" ? "good" : "moss"],
+                HUE_TILE[hue],
               )}
             >
               {icon}
             </span>
           ) : null}
-          <h3 className="text-dense font-medium text-muted-foreground">{label}</h3>
+          <h3 className="text-dense font-medium text-foreground">{label}</h3>
         </div>
         <CollapsibleTrigger asChild>
           <button
@@ -97,10 +97,10 @@ export function MetricCard({
       {value === "not measured" ? (
         <p className="flex min-h-9 items-end text-lg leading-none font-medium text-muted-foreground">Not measured</p>
       ) : (
-        <p className="font-serif text-[2.25rem] leading-none font-semibold text-foreground tabular-nums">{value}</p>
+        <p className="text-[1.625rem] leading-8 font-semibold text-foreground tabular-nums">{value}</p>
       )}
       {split ? <SplitBar {...split} /> : null}
-      <p className="text-dense text-foreground/85">{qualifier}</p>
+      <p className="text-dense text-muted-foreground">{qualifier}</p>
       <p className="mt-auto text-xs text-text-tertiary">
         As of <time dateTime={asOf}>{formatDateTime(asOf)}</time>
       </p>

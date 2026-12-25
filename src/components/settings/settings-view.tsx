@@ -14,7 +14,7 @@ export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="rounded-xl border bg-background/60 p-3">
+    <div className="rounded-xl bg-muted/60 p-3">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 truncate text-lg font-semibold tabular-nums">{value}</p>
     </div>
@@ -24,7 +24,7 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
 function ConfigTile({ label, ok, value, hint }: { label: string; ok: boolean; value: string; hint?: string }) {
   const Icon = ok ? CheckCircle2 : CircleDashed;
   return (
-    <li className="flex items-center gap-3 rounded-xl border bg-background/60 p-3">
+    <li className="flex items-center gap-3 rounded-xl bg-muted/60 p-3">
       <Icon aria-hidden="true" className={cn("size-5 shrink-0", ok ? "text-status-verified" : "text-text-tertiary")} />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-1 truncate text-dense font-medium">

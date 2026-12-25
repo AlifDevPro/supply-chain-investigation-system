@@ -7,7 +7,6 @@ import { DataTable } from "@/components/common/data-table";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CaseStateBadge, CASE_STATE_CONFIG } from "@/components/status/case-state-badge";
-import { ClaimSummary } from "@/components/status/claim-summary";
 import { ImpactStatusBadge } from "@/components/status/impact-status-badge";
 import { SeverityIndicator } from "@/components/status/severity-indicator";
 import { SEVERITY_RANK } from "@/lib/derive";
@@ -25,23 +24,20 @@ function buildColumns(compact: boolean): ColumnDef<InvestigationCase, unknown>[]
     },
     {
       id: "case",
-      header: "Case",
-      accessorFn: (c) => c.id,
+      header: "Investigation",
+      accessorFn: (c) => c.title,
       cell: ({ row }) => (
-        <div className="min-w-48 max-w-sm">
-          <Link
-            href={`/investigations/${row.original.id}`}
-            className="font-mono text-xs font-medium text-primary underline-offset-2 hover:underline"
-          >
-            {row.original.id}
+        <div className="min-w-48 max-w-md">
+          <Link href={`/investigations/${row.original.id}`} className="text-dense font-medium text-foreground underline-offset-2 hover:text-primary hover:underline">
+            {row.original.title}
           </Link>
-          <div className="text-dense text-foreground">{row.original.title}</div>
+          <div className="text-xs text-muted-foreground">{row.original.id}</div>
         </div>
       ),
     },
     {
       id: "state",
-      header: "State",
+      header: "Status",
       accessorFn: (c) => c.state,
       cell: ({ row }) => <CaseStateBadge state={row.original.state} />,
     },
@@ -63,12 +59,6 @@ function buildColumns(compact: boolean): ColumnDef<InvestigationCase, unknown>[]
   if (!compact) {
     cols.push(
       {
-        id: "claims",
-        header: "Claims",
-        enableSorting: false,
-        cell: ({ row }) => <ClaimSummary counts={row.original.claimSummary} />,
-      },
-      {
         id: "owner",
         header: "Owner",
         accessorFn: (c) => c.ownerName,
@@ -86,7 +76,7 @@ function buildColumns(compact: boolean): ColumnDef<InvestigationCase, unknown>[]
     header: "Updated",
     accessorFn: (c) => Date.parse(c.updatedAt),
     cell: ({ row }) => (
-      <time dateTime={row.original.updatedAt} className="font-mono text-xs whitespace-nowrap text-muted-foreground">
+      <time dateTime={row.original.updatedAt} className="text-xs whitespace-nowrap text-muted-foreground">
         {formatDateTime(row.original.updatedAt)}
       </time>
     ),
@@ -136,7 +126,7 @@ export function InvestigationsTable({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search case, title or owner"
+            placeholder="Search investigations"
             aria-label="Search investigations"
             className="h-8 w-full max-w-64 text-dense"
           />
@@ -186,6 +176,7 @@ export function InvestigationsTable({
         caption="Investigations"
         pageSize={pageSize}
         getRowId={(c) => c.id}
+        clickableRows
         showDensityToggle={!compact}
         initialSorting={[{ id: "updated", desc: true }]}
         emptyMessage={filtering ? "No investigations match these filters." : "No investigations."}

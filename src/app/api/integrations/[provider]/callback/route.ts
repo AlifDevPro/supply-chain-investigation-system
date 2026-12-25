@@ -8,8 +8,8 @@ import { CONNECT_COOKIE, CONNECT_COOKIE_PATH, readConnectTransaction, redirectUr
 import { logEvent } from "@/lib/log";
 import { connectionServiceDeps, currentMember, getConnectorLimiter, getRuntime } from "@/lib/runtime";
 
-function fail(reason: string): never {
-  logEvent("info", "connector.connect.failed", { reason });
+function fail(reason: string, extra: Record<string, string> = {}): never {
+  logEvent("info", "connector.connect.failed", { reason, ...extra });
   redirect(`/integrations?error=${reason}`);
 }
 
@@ -48,6 +48,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
     redirect(`/integrations?connected=${encodeURIComponent(row.id)}`);
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error) throw error;
-    fail(error instanceof ConnectionError ? error.reason : "exchange_failed");
+    if (error instanceof ConnectionError) {
+      fail(error.reason, { provider: check.transaction.provider, errorClass: error.errorClass, ...(error.detail ? { detail: error.detail } : {}) });
+    }
+    fail("exchange_failed", { provider: check.transaction.provider, errorClass: error instanceof Error ? error.name : "unknown" });
   }
 }

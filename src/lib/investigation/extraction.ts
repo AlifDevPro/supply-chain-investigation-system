@@ -12,12 +12,20 @@ export interface ExtractionDeps {
   signals: SignalRepository;
   extractions: ExtractionRepository;
   ai: AiConfig;
+  /** Organization AI opt-in. Required before a remote provider sees any signal text; absent means not allowed. */
+  remoteAllowed?: (tenantId: string) => Promise<boolean>;
   clock?: Clock;
 }
 
+/** Null when the provider may be called for this organization, otherwise the reason it may not. */
+async function remoteBlocked(tenantId: string, deps: ExtractionDeps): Promise<string | null> {
+  if (!deps.ai.provider?.remote) return null;
+  return deps.remoteAllowed && (await deps.remoteAllowed(tenantId)) ? null : "organization_ai_off";
+}
+
 /**
- * `disabled`: AI_PROVIDER=none. `skipped`: the signal is not eligible. `failed`: the result could not be
- * stored (the model may have answered, but nothing is recorded).
+ * `disabled`: AI_PROVIDER=none, or a remote provider for an organization that has not turned AI on. `skipped`: the
+ * signal is not eligible. `failed`: the result could not be stored (the model may have answered, but nothing is recorded).
  */
 export type ExtractionRunStatus = ExtractionStatus | "disabled" | "skipped" | "failed";
 
@@ -84,6 +92,8 @@ function eventFor(signal: StoredSignal, outcome: ExtractionOutcome, at: Date): E
 export async function extractForSignal(tenantId: string, signalId: string, deps: ExtractionDeps): Promise<ExtractionRunOutcome> {
   const provider = deps.ai.provider;
   if (!provider) return { status: "disabled", extractionId: null, detail: "AI_PROVIDER=none" };
+  const blocked = await remoteBlocked(tenantId, deps);
+  if (blocked) return { status: "disabled", extractionId: null, detail: blocked };
   const stored = await deps.signals.getSignal(tenantId, signalId);
   if (!stored) return { status: "skipped", extractionId: null, detail: "not_found" };
   const reason = extractionIneligibility(stored);
@@ -122,7 +132,7 @@ export async function backfillExtractions(
     completed: 0, invalid_output: 0, unavailable: 0, timeout: 0, disabled: 0, skipped: 0, failed: 0,
   };
   const provider = deps.ai.provider;
-  if (!provider) return { examined: 0, byStatus: { ...byStatus, disabled: 1 } };
+  if (!provider || (await remoteBlocked(tenantId, deps))) return { examined: 0, byStatus: { ...byStatus, disabled: 1 } };
   const done = await deps.extractions.completedSignalIds(tenantId, {
     provider: provider.kind, model: provider.model, promptVersion: EXTRACTION_PROMPT_VERSION,
   });

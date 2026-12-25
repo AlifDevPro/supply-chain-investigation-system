@@ -1,5 +1,4 @@
 import { PageHeader } from "@/components/common/page-header";
-import { FreshnessIndicator } from "@/components/provenance/freshness-indicator";
 import { DataErrorView } from "@/components/states/data-error-view";
 import { EmptyState, StaleDataBanner } from "@/components/states/state-views";
 import type { Freshness } from "@/lib/data";
@@ -31,11 +30,7 @@ export function ExploreFrame({
 }) {
   return (
     <div className="space-y-5">
-      <PageHeader
-        title={title}
-        description={description}
-        actions={freshness ? <FreshnessIndicator asOf={freshness.asOf} source={freshness.source} stale={freshness.stale} /> : null}
-      />
+      <PageHeader title={title} description={description} />
       {freshness?.stale && freshness.note ? <StaleDataBanner>{freshness.note}</StaleDataBanner> : null}
       {error ? <DataErrorView error={error} what={what} /> : isEmpty ? (emptyView ?? <EmptyState title={emptyTitle ?? "Nothing here"}>{emptyBody}</EmptyState>) : children}
     </div>

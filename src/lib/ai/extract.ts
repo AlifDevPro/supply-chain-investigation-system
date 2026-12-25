@@ -174,7 +174,7 @@ export function compareWithRules(signal: CaseSignal, fields: readonly ExtractedF
 }
 
 /** Enforces the time budget even if a provider ignores its abort signal. */
-function withDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+export function withDeadline<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new AiTimeoutError("timeout"));
     if (signal.aborted) return onAbort();

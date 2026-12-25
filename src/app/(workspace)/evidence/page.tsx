@@ -7,7 +7,7 @@ import { settle } from "@/lib/data/settle";
 
 export const metadata: Metadata = { title: "Evidence Explorer" };
 
-const DESCRIPTION = "Evidence from the latest run of each case. Open a row for provenance. Older runs stay in case history.";
+const DESCRIPTION = "The records and messages behind each investigation, grouped by investigation. Open a source to see what it says and where it came from.";
 
 export default async function EvidencePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const search = await searchParams;
@@ -15,7 +15,7 @@ export default async function EvidencePage({ searchParams }: { searchParams: Pro
   if (!result.ok) {
     return <ExploreFrame title="Evidence Explorer" description={DESCRIPTION} error={result.error} what="evidence" />;
   }
-  const { evidence, query, freshness } = result.data;
+  const { evidence, query, freshness, caseTitles } = result.data;
   return (
     <ExploreFrame
       title="Evidence Explorer"
@@ -32,13 +32,13 @@ export default async function EvidencePage({ searchParams }: { searchParams: Pro
     >
       {query ? (
         <p className="mb-3 text-dense text-muted-foreground">
-          Filtered by <span className="font-mono text-xs">{query}</span>.{" "}
+          Showing sources matching <span className="font-medium text-foreground">{query}</span>.{" "}
           <Link href="/evidence" className="text-primary underline-offset-2 hover:underline">
             Clear filter
           </Link>
         </p>
       ) : null}
-      <EvidenceExplorer evidence={evidence} />
+      <EvidenceExplorer evidence={evidence} caseTitles={caseTitles} />
     </ExploreFrame>
   );
 }

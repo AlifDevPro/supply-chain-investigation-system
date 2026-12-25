@@ -23,8 +23,9 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   }
   const { status, canManage, history } = result.data;
   return (
-    <ExploreFrame title="Ask AI" description={DESCRIPTION} what="the assistant">
+    <>
+      <h1 className="sr-only">Ask AI</h1>
       <AssistantWorkspace status={status} canManage={canManage} history={history} initialQuestion={initialQuestion} />
-    </ExploreFrame>
+    </>
   );
 }

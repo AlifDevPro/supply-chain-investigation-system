@@ -1,11 +1,12 @@
 import type { ComparisonResult, ExtractionStatus, RejectionCode } from "./extract";
 import type { ExtractionField } from "./extraction-schema";
+import type { ProviderKind } from "./provider";
 
 /** What the UI receives about one stored extraction. Client-safe and serializable; no tenant id. */
 export interface AiExtractionView {
   id: string;
   signalId: string;
-  provider: "mock" | "ollama";
+  provider: ProviderKind;
   model: string;
   promptVersion: string;
   status: ExtractionStatus;
@@ -28,5 +29,6 @@ export interface AiPanelData {
 }
 
 export function providerLabel(provider: AiExtractionView["provider"], model: string): string {
-  return provider === "mock" ? "mock provider (deterministic, not a model)" : `local Ollama (${model})`;
+  if (provider === "mock") return "mock provider (deterministic, not a model)";
+  return provider === "openai" ? `OpenAI (${model})` : `local Ollama (${model})`;
 }

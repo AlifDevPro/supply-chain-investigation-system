@@ -41,6 +41,8 @@ export async function getAiStatus(rt: Awaited<ReturnType<typeof openStore>>, nam
   const updatedBy = settings?.updatedBy ? ((names ?? (await memberNames(rt))).get(settings.updatedBy) ?? "Former member") : null;
   return {
     configured: rt.chatModel !== null,
+    provider: rt.ai.provider?.kind ?? "none",
+    remote: rt.chatModel?.remote ?? false,
     model: rt.chatModel?.model ?? null,
     enabled: settings?.enabled ?? false,
     updatedBy,

@@ -3,9 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment } from "react";
-import { UserRound } from "lucide-react";
-import { logout } from "@/app/login/actions";
-import { AskAiBar } from "@/components/assistant/ask-ai-bar";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -14,30 +11,21 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { breadcrumbsFor } from "./nav-config";
-import type { ShellIdentity } from "./app-shell";
+import { NotificationsBell } from "./notifications";
 
-export function AppHeader({ identity }: { identity: ShellIdentity }) {
+export function AppHeader() {
   const pathname = usePathname();
   const crumbs = breadcrumbsFor(pathname);
   return (
-    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-3 sm:px-5">
-      <SidebarTrigger className="-ml-1 size-8" aria-label="Toggle navigation" />
-      <Separator orientation="vertical" className="mx-1 h-5" />
+    <header className="sticky top-0 z-20 flex h-12 shrink-0 items-center gap-2 bg-background/95 px-3 backdrop-blur-sm sm:px-6">
+      <SidebarTrigger className="-ml-1 size-8 md:hidden" aria-label="Open navigation" />
+      <Separator orientation="vertical" className="mx-1 h-5 md:hidden" />
       <Breadcrumb className="min-w-0 flex-1">
-        <BreadcrumbList className="flex-nowrap text-sm">
+        <BreadcrumbList className="flex-nowrap text-dense">
           {crumbs.map((c, i) => {
             const last = i === crumbs.length - 1;
             return (
@@ -60,32 +48,8 @@ export function AppHeader({ identity }: { identity: ShellIdentity }) {
         </BreadcrumbList>
       </Breadcrumb>
 
-      <AskAiBar />
+      <NotificationsBell />
       <ThemeToggle />
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label="Account menu">
-            <UserRound aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-64">
-          <DropdownMenuLabel className="space-y-0.5 font-normal">
-            <div className="text-sm font-medium">{identity.displayName}</div>
-            <div className="text-xs text-muted-foreground">
-              {identity.roleLabel} · {identity.organizationName}
-            </div>
-            <div className="text-xs text-muted-foreground">{identity.email}</div>
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem asChild>
-            <form action={logout}>
-              <button type="submit" className="w-full text-left">
-                Sign out
-              </button>
-            </form>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </header>
   );
 }

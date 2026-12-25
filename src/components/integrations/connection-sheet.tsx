@@ -2,10 +2,9 @@
 
 import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { RefreshCw, Unplug } from "lucide-react";
+import { Unplug } from "lucide-react";
 import {
   disconnectSource,
-  syncNow,
   updateGmailLabel,
   type IntegrationActionState,
 } from "@/app/(workspace)/integrations/actions";
@@ -17,6 +16,7 @@ import { formatDateTime } from "@/lib/format";
 import { providerById, ZOHO_REGIONS } from "@/lib/integrations/providers/registry";
 import { cn } from "@/lib/utils";
 import { connectionStatus, errorText } from "./connection-status";
+import { LogoTile } from "./logo-tile";
 import type { ConnectionView } from "./types";
 
 const IDLE: IntegrationActionState = { status: "idle" };
@@ -39,27 +39,6 @@ export function ActionMessage({ state }: { state: IntegrationActionState }) {
   );
 }
 
-export function SyncNowForm({ connectionId, size = "sm" }: { connectionId: string; size?: "sm" | "default" }) {
-  const [state, action] = useActionState(syncNow, IDLE);
-  return (
-    <form action={action} className="space-y-1.5">
-      <input type="hidden" name="connectionId" value={connectionId} />
-      <Pending
-        size={size}
-        variant="outline"
-        busy="Syncing…"
-        idle={
-          <>
-            <RefreshCw aria-hidden="true" />
-            Sync now
-          </>
-        }
-      />
-      <ActionMessage state={state} />
-    </form>
-  );
-}
-
 function LabelForm({ connection }: { connection: ConnectionView }) {
   const [state, action] = useActionState(updateGmailLabel, IDLE);
   return (
@@ -69,10 +48,13 @@ function LabelForm({ connection }: { connection: ConnectionView }) {
         Gmail label to read
       </label>
       <div className="flex gap-2">
-        <Input id={`label-${connection.id}`} name="label" defaultValue={connection.gmailLabel ?? "Suppliers"} maxLength={60} required className="h-9" />
+        <Input id={`label-${connection.id}`} name="label" defaultValue={connection.gmailLabel ?? "INBOX"} maxLength={60} required className="h-9" />
         <Pending size="sm" variant="outline" busy="Saving…" idle="Save" className="h-9" />
       </div>
-      <p className="text-xs text-muted-foreground">Changing the label restarts from a 14-day scan of the new label.</p>
+      <p className="text-xs text-muted-foreground">
+        INBOX reads the inbox, keeping only supply-related mail. Any other label reads every message under it. Changing the
+        label restarts from a 14-day scan.
+      </p>
       <ActionMessage state={state} />
     </form>
   );
@@ -117,10 +99,7 @@ export function ConnectionSheet({ connection, canManage, trigger }: { connection
       <SheetContent className="w-full overflow-y-auto sm:max-w-md">
         <SheetHeader>
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-xl border bg-background shadow-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element -- local static SVG */}
-              <img src={provider.logo} alt="" className="size-5" />
-            </span>
+            <LogoTile src={provider.logo} />
             <div className="min-w-0">
               <SheetTitle className="truncate">{connection.accountLabel}</SheetTitle>
               <SheetDescription>{provider.name}</SheetDescription>
@@ -139,7 +118,7 @@ export function ConnectionSheet({ connection, canManage, trigger }: { connection
             <dd>{connection.connectedBy}</dd>
             <dt className="text-muted-foreground">Connected</dt>
             <dd className="font-mono text-xs">{formatDateTime(connection.createdAt)}</dd>
-            <dt className="text-muted-foreground">Last sync attempt</dt>
+            <dt className="text-muted-foreground">Last checked</dt>
             <dd className="font-mono text-xs">{connection.lastSyncAt ? formatDateTime(connection.lastSyncAt) : "never"}</dd>
             {region ? (
               <>
@@ -175,20 +154,17 @@ export function ConnectionSheet({ connection, canManage, trigger }: { connection
           </section>
 
           {canManage ? (
-            <>
-              <SyncNowForm connectionId={connection.id} />
-              {connection.provider === "gmail" ? <LabelForm connection={connection} /> : null}
-            </>
+            connection.provider === "gmail" ? <LabelForm connection={connection} /> : null
           ) : (
-            <p className="text-dense text-muted-foreground">Only a manager can sync, change or disconnect this source.</p>
+            <p className="text-dense text-muted-foreground">Only a manager can change or disconnect this source.</p>
           )}
 
           <section aria-labelledby={`runs-${connection.id}`}>
             <h3 id={`runs-${connection.id}`} className="text-dense font-semibold">
-              Recent syncs
+              Recent checks
             </h3>
             {connection.runs.length === 0 ? (
-              <p className="mt-1.5 text-dense text-text-tertiary">No sync has run yet.</p>
+              <p className="mt-1.5 text-dense text-text-tertiary">No check has run yet. New messages are checked automatically.</p>
             ) : (
               <table className="mt-1.5 w-full text-left text-xs">
                 <thead className="text-muted-foreground">

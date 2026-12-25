@@ -10,7 +10,7 @@ import {
   type SortingState,
 } from "@tanstack/react-table";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -29,6 +29,7 @@ export function DataTable<T>({
   initialSorting = [],
   pageSize = 10,
   getRowId,
+  clickableRows = false,
   showDensityToggle = true,
   emptyMessage = "No rows match.",
   className,
@@ -40,12 +41,23 @@ export function DataTable<T>({
   initialSorting?: SortingState;
   pageSize?: number;
   getRowId?: (row: T) => string;
+  /**
+   * Clicking anywhere on a row follows the first link in that row. Each row must render a real link, which
+   * stays the keyboard and screen-reader path; the row click is a pointer convenience only.
+   */
+  clickableRows?: boolean;
   showDensityToggle?: boolean;
   emptyMessage?: string;
   className?: string;
 }) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
   const [density, setDensity] = useState<Density>("compact");
+
+  const openRow = (event: MouseEvent<HTMLTableRowElement>) => {
+    if ((event.target as HTMLElement).closest("a, button, input, select, textarea, [role=button]")) return;
+    if (window.getSelection()?.toString()) return;
+    event.currentTarget.querySelector<HTMLAnchorElement>("a[href]")?.click();
+  };
 
   const table = useReactTable({
     data,
@@ -87,7 +99,7 @@ export function DataTable<T>({
         </div>
       ) : null}
 
-      <div className="overflow-x-auto rounded-xl bg-card shadow-float">
+      <div data-table-frame className="overflow-x-auto rounded-xl bg-card shadow-float">
         <Table aria-label={caption}>
           <TableHeader className="bg-background/60 [&_tr]:border-border/70">
             {table.getHeaderGroups().map((hg) => (
@@ -138,7 +150,11 @@ export function DataTable<T>({
               </TableRow>
             ) : (
               table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id} className={cn(rowHeight, "border-border/60 text-dense hover:bg-primary-subtle/25")}>
+                <TableRow
+                  key={row.id}
+                  onClick={clickableRows ? openRow : undefined}
+                  className={cn(rowHeight, "border-border/60 text-dense hover:bg-primary-subtle/25", clickableRows && "cursor-pointer")}
+                >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id} className="px-3 py-1.5 align-middle whitespace-normal">
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}

@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
  * beneath carries the exact label, count and share, so nothing depends on color or on seeing the bar.
  * Plain CSS, no chart dependency.
  */
-const SEGMENT = ["bg-linear-to-r from-primary to-primary/80", "bg-primary/65", "bg-primary/45", "bg-primary/30", "bg-border-strong", "bg-muted-foreground/35", "bg-border"];
+const SEGMENT = ["bg-primary", "bg-primary/65", "bg-primary/45", "bg-primary/30", "bg-border-strong", "bg-muted-foreground/35", "bg-border"];
 
 export function StageDistribution({ rows }: { rows: Array<{ state: CaseState; count: number }> }) {
   const total = rows.reduce((n, r) => n + r.count, 0);

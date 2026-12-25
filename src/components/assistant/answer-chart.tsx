@@ -28,7 +28,7 @@ function Columns({ points, max }: { points: Point[]; max: number }) {
         <li key={p.key} className="flex min-w-0 flex-1 flex-col items-center gap-1">
           <span className="font-mono text-xs text-muted-foreground tabular-nums">{formatNumber(p.value)}</span>
           <span
-            className="w-full max-w-14 rounded-t-md bg-linear-to-t from-primary/45 to-primary"
+            className="w-full max-w-14 rounded-t-md bg-primary"
             style={{ height: `${Math.max(4, (Math.max(0, p.value) / max) * 120)}px` }}
           />
           <span className="w-full truncate text-center text-xs text-muted-foreground" title={p.label}>
@@ -50,7 +50,7 @@ function Rows({ points, max }: { points: Point[]; max: number }) {
           </span>
           <span className="h-2 rounded-full bg-muted">
             <span
-              className="block h-full rounded-full bg-linear-to-r from-primary/45 to-primary"
+              className="block h-full rounded-full bg-primary"
               style={{ width: `${Math.max(2, (Math.max(0, p.value) / max) * 100)}%` }}
             />
           </span>
@@ -112,7 +112,7 @@ export function AnswerChart({ dataset, spec, className }: { dataset: Dataset; sp
   const max = Math.max(1, ...points.map((p) => p.value));
   const caption = `${yLabel} by ${xLabel.toLowerCase()}`;
   return (
-    <figure className={cn("rounded-xl border bg-muted/50 p-4", className)}>
+    <figure className={cn("rounded-xl bg-muted/50 p-4", className)}>
       <figcaption className="mb-3 flex flex-wrap items-baseline justify-between gap-2 text-xs">
         <span className="font-medium text-foreground">{caption}</span>
         {dataset.title.toLowerCase() === caption.toLowerCase() ? null : <span className="text-muted-foreground">{dataset.title}</span>}

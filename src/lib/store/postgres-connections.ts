@@ -148,7 +148,7 @@ export class PostgresConnectionRepository implements ConnectionRepository {
 
   async listActiveForSync(limit: number): Promise<ConnectionRow[]> {
     const rows = await this.client.query(
-      `select ${COLUMNS} from integration_connections where status = 'active'
+      `select ${COLUMNS} from integration_connections where status <> 'revoked'
         order by last_sync_at asc nulls first, id limit $1`,
       [Math.max(1, Math.min(limit, 500))],
     );

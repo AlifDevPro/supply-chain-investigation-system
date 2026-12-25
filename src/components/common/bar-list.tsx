@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 
 const SEGMENT = [
-  "bg-linear-to-r from-primary to-primary/80",
+  "bg-primary",
   "bg-primary/65",
   "bg-primary/40",
   "bg-primary/25",

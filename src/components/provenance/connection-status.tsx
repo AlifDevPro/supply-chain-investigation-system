@@ -14,9 +14,8 @@ const CONFIG: Record<ConnectionState, { label: string; Icon: LucideIcon; tone: S
 };
 
 /**
- * Stream connection state, separate from event status. There is no live stream yet: fixtures render
- * `replay`, persisted data renders `snapshot` (read once at page load). The other states exist for the SSE
- * phase and are covered by tests.
+ * Stream connection state, separate from event status. The workspace socket uses connected, reconnecting,
+ * and disconnected. Snapshot remains available for a page that was read once from the store.
  */
 export function ConnectionStatus({
   state,

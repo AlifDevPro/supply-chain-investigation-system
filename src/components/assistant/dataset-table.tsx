@@ -12,7 +12,7 @@ export function DatasetTable({ dataset, className }: { dataset: Dataset; classNa
     );
   }
   return (
-    <div className={cn("overflow-x-auto rounded-xl border bg-card", className)}>
+    <div className={cn("overflow-x-auto", className)}>
       <table className="w-full text-left text-dense">
         <caption className="border-b px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">
           {dataset.title}

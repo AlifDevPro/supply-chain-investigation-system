@@ -26,6 +26,8 @@ import type { AiExtractionView, AiPanelData } from "@/lib/ai/view";
 import type { StoredExtraction } from "@/lib/store/extraction-types";
 import { listItemToCase, toInvestigationDetail } from "./cases";
 import { toProposedAction } from "@/lib/store/governance-types";
+import type { InformationRequestView } from "@/lib/information/view";
+import { informationRequestViews } from "./information";
 
 /**
  * Data-access boundary. Every read is scoped to the signed-in user's organization and comes from the configured
@@ -211,13 +213,25 @@ export async function listInvestigations(search: Record<string, string | string[
 export type InvestigationResult = {
   freshness: Freshness;
   detail: InvestigationDetail;
-  /** AI-extracted candidates for the linked signals. */
-  ai?: AiPanelData;
   actionDigests?: Record<string, string>;
+  /** The open question for this case, if any. */
+  request?: InformationRequestView | null;
 };
 
 /** Linked signals and events read for one persisted case. */
 const MAX_DETAIL_SIGNALS = 20;
+
+async function openRequestFor(rt: Runtime, caseId: string, title: string, signals: SignalRecord[]): Promise<InformationRequestView | null> {
+  try {
+    const open = await rt.informationRequests.findOpen(rt.tenantId, { caseId });
+    if (!open) return null;
+    const [view] = await informationRequestViews(rt, [open], { signals, caseTitles: new Map([[caseId, title]]) });
+    return view ?? null;
+  } catch {
+    // The case is still shown; the question stays reachable from the review queue.
+    return null;
+  }
+}
 
 export async function getInvestigationDetail(id: string): Promise<InvestigationResult> {
   const rt = await openStore();
@@ -237,8 +251,8 @@ export async function getInvestigationDetail(id: string): Promise<InvestigationR
       result = {
         freshness: persistedFreshness(rt.mode),
         detail: investigationDetailSchema.parse(detail),
-        ai: await readAiPanel(rt, signals.map((x) => x.id)),
         actionDigests: Object.fromEntries(storedActions.map((a) => [a.id, a.parameterDigest])),
+        request: await openRequestFor(rt, record.case.id, record.case.title, signals),
       };
     } else {
       result = null;

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAiConfig } from "./config";
+import { createAiConfig, createChatModel } from "./config";
 import { EXTRACTION_JSON_SCHEMA, EXTRACTION_PROMPT_VERSION, SOURCE_BEGIN, SOURCE_END } from "./extraction-schema";
 import { MockProvider, mockExtract } from "./mock";
 import { isLoopbackUrl, OllamaProvider } from "./ollama";
@@ -142,5 +142,32 @@ describe("createAiConfig", () => {
     expect(() =>
       createAiConfig({ ...env, AI_PROVIDER: "ollama", OLLAMA_MODEL: "m", OLLAMA_BASE_URL: "https://remote.example.com" }),
     ).toThrow(/loopback/);
+    expect(() => createAiConfig({ ...env, AI_PROVIDER: "openai" })).toThrow(/OPENAI_API_KEY/);
+  });
+
+  it("builds a remote OpenAI provider only for AI_PROVIDER=openai, and marks local providers as local", () => {
+    const openai = createAiConfig({ ...env, AI_PROVIDER: "openai", OPENAI_API_KEY: "sk-test-0123456789abcdefghij", OPENAI_MODEL: "gpt-test" });
+    expect(openai.provider).toMatchObject({ kind: "openai", model: "gpt-test", remote: true });
+    expect(createAiConfig({ ...env, AI_PROVIDER: "ollama", OLLAMA_MODEL: "m" }).provider?.remote).toBe(false);
+    expect(createAiConfig({ ...env, AI_PROVIDER: "mock" }).provider?.remote).toBe(false);
+    // OpenAI credentials alone never select OpenAI.
+    expect(createAiConfig({ ...env, AI_PROVIDER: "ollama", OLLAMA_MODEL: "m", OPENAI_API_KEY: "sk-test-0123456789abcdefghij", OPENAI_MODEL: "g" }).provider?.kind).toBe("ollama");
+  });
+});
+
+describe("createChatModel", () => {
+  const env = { OLLAMA_BASE_URL: "http://127.0.0.1:11434", AI_TIMEOUT_MS: 15000, AI_MAX_RETRIES: 1 } as const;
+  const KEY = "sk-test-0123456789abcdefghij";
+
+  it("follows the same switch: none and mock have no chat model", () => {
+    expect(createChatModel({ ...env, AI_PROVIDER: "none", OPENAI_API_KEY: KEY, OPENAI_MODEL: "g" })).toBeNull();
+    expect(createChatModel({ ...env, AI_PROVIDER: "mock" })).toBeNull();
+    expect(createChatModel({ ...env, AI_PROVIDER: "ollama", OLLAMA_MODEL: "qwen2.5:7b" })).toMatchObject({ provider: "ollama", remote: false, model: "qwen2.5:7b" });
+    expect(createChatModel({ ...env, AI_PROVIDER: "openai", OPENAI_API_KEY: KEY, OPENAI_MODEL: "g" })).toMatchObject({ provider: "openai", remote: true });
+  });
+
+  it("refuses incomplete configuration instead of switching provider", () => {
+    expect(() => createChatModel({ ...env, AI_PROVIDER: "openai" })).toThrow(/OPENAI_API_KEY/);
+    expect(() => createChatModel({ ...env, AI_PROVIDER: "ollama" })).toThrow(/OLLAMA_MODEL/);
   });
 });

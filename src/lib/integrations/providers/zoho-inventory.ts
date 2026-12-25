@@ -3,7 +3,7 @@ import type { Unit } from "@/lib/domain";
 import { normalizeUnit, signalInputSchema, type SignalInput } from "@/lib/domain/signal-input";
 import type { PurchaseOrderRecord } from "@/lib/investigation/records";
 import { emptyDataset, type BusinessDataset } from "@/lib/store/business-dataset";
-import { AdapterFetchError, fetchProviderJson } from "../fetch";
+import { AdapterFetchError, fetchProviderJson, providerErrorDetail } from "../fetch";
 import { MAX_RECORDS_PER_SYNC, type AccountIdentity, type ProviderAdapter, type ProviderCall, type SyncBatch, type SyncContext } from "./types";
 
 export const ZOHO_SOURCE_SYSTEM = "zoho_inventory";
@@ -77,11 +77,22 @@ export type ZohoItem = z.infer<typeof itemSchema>["item"];
 function parse<T>(schema: z.ZodType<T>, body: unknown, what: string): T {
   const head = envelope.safeParse(body);
   if (head.success && head.data.code !== 0) {
-    throw new AdapterFetchError("2xx", "source_unavailable", `Zoho ${what} request returned an error code.`);
+    throw new AdapterFetchError("2xx", "source_unavailable", `Zoho ${what} request returned an error code.`, 200, providerErrorDetail(body));
   }
   const parsed = schema.safeParse(body);
-  if (!parsed.success) throw new AdapterFetchError("2xx", "validation_error", `Zoho ${what} response failed validation.`);
+  if (!parsed.success) {
+    const path = parsed.error.issues[0]?.path.join(".").slice(0, 80) ?? "";
+    throw new AdapterFetchError("2xx", "validation_error", `Zoho ${what} response failed validation.`, 200, path ? `invalid field ${path}` : null);
+  }
   return parsed.data;
+}
+
+/** The Zoho login works, but no Zoho Inventory organization exists for it yet. */
+export class ZohoNoOrganizationError extends AdapterFetchError {
+  constructor() {
+    super("2xx", "validation_error", "The Zoho account has no Inventory organization.", 200, "no organizations");
+    this.name = "ZohoNoOrganizationError";
+  }
 }
 
 function requireBase(call: ProviderCall): string {
@@ -246,7 +257,7 @@ export const zohoInventoryAdapter: ProviderAdapter = {
   async identify(call): Promise<AccountIdentity> {
     const orgs = parse(organizationsSchema, await get(call, "/organizations", {}), "organizations").organizations;
     const org = orgs.find((o) => o.is_default_org) ?? orgs[0];
-    if (!org) throw new AdapterFetchError("2xx", "validation_error", "The Zoho account has no Inventory organization.");
+    if (!org) throw new ZohoNoOrganizationError();
     return { accountLabel: `${org.name} (${org.organization_id})`, settings: { organizationId: org.organization_id, organizationName: org.name } };
   },
 

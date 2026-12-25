@@ -43,6 +43,7 @@ function model(): ChatModel {
     provider: "openai",
     model: "test-model",
     label: "test",
+    remote: true,
     turn: vi
       .fn()
       .mockResolvedValueOnce({ kind: "tool_calls", content: null, calls: [{ id: "c1", name: "overview_metrics", arguments: "{}" }], usage: { inputTokens: 5, outputTokens: 2 } })

@@ -124,6 +124,10 @@ export function toolLabel(name: string): string {
 /** Server-side AI status. Never includes the key, only whether it is set and which model it names. */
 export interface AiStatus {
   configured: boolean;
+  /** AI_PROVIDER as configured on the server: `none` or `mock` mean Ask AI has no model. */
+  provider: "none" | "mock" | "ollama" | "openai";
+  /** True when the configured model is remote (OpenAI): questions and looked-up rows leave the server. */
+  remote: boolean;
   model: string | null;
   enabled: boolean;
   updatedBy: string | null;

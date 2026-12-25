@@ -90,7 +90,7 @@ export function describeConnectionContract(name: string, factory: () => Promise<
       await h.close?.();
     });
 
-    it("records sync progress, keeps the cursor when not given and lists active connections for the poller", async () => {
+    it("records sync progress, keeps the cursor when not given and lists connections that are not revoked for the poller", async () => {
       const h = await factory();
       await h.ensureTenantWithUser(TENANT_A);
       await h.ensureTenantWithUser(TENANT_B);
@@ -101,7 +101,10 @@ export function describeConnectionContract(name: string, factory: () => Promise<
       const row = await h.connections.get(TENANT_A, "CONN-A");
       expect(row).toMatchObject({ syncCursor: "12345", status: "error", lastErrorClass: "timeout" });
       await h.connections.updateTokens(TENANT_A, "CONN-A", { tokenCiphertext: "v1.n.e.w", keyVersion: 1, tokenExpiresAt: null, at: "2026-10-24T09:50:00.000Z" });
-      expect((await h.connections.listActiveForSync(10)).map((c) => c.id)).toEqual(["CONN-A"]);
+      await h.connections.insert(makeConnection(TENANT_B, "CONN-C", { accountLabel: "second@factory.example" }));
+      await h.connections.recordSync(TENANT_B, "CONN-C", { status: "active", lastSyncAt: "2026-10-24T09:45:00.000Z", lastErrorClass: null });
+      await h.connections.revoke(TENANT_B, "CONN-C", "2026-10-24T09:55:00.000Z");
+      expect((await h.connections.listActiveForSync(10)).map((c) => c.id)).toEqual(["CONN-B", "CONN-A"]);
       await h.close?.();
     });
 

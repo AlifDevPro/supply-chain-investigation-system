@@ -27,6 +27,12 @@ export function formatDateTime(iso: string): string {
   return `${DATE_TIME.format(new Date(iso)).replace(",", "")} UTC`;
 }
 
+/** "14 Nov 18:03 UTC": for dense lists where the year is implied by recency. */
+export function formatShortDateTime(iso: string): string {
+  const d = new Date(iso);
+  return `${DAY.format(d)} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC`;
+}
+
 export function formatTime(iso: string): string {
   const d = new Date(iso);
   const ms = String(d.getUTCMilliseconds()).padStart(3, "0");

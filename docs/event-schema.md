@@ -2,9 +2,11 @@
 
 Source of truth: `src/lib/domain/events.ts` (zod schema `investigationEventSchema`).
 Live Activity renders these records for the signed-in organization only. They are persisted by the
-ingestion pipeline, investigations, reviews and connectors, and the UI says "Persisted snapshot": events read
-from the store when the page loaded, not a live stream. There is no fixture or replay mode. When SSE is
-introduced the components keep the same contract.
+ingestion pipeline, investigations, reviews and connectors. The browser opens `ws(s)://<host>/api/live`
+with the session cookie. The socket sends only event id, sequence, type and time, and only after the event
+is stored. The page then re-reads the store. A reconnect does not replay history; the page load is the
+snapshot, and later messages are newer recorded events. Duplicate ids are ignored. There is no fixture or
+replay mode.
 
 Persisted events are append-only: database triggers reject `update` and `delete` on `signal_events`.
 
@@ -67,6 +69,21 @@ and approval events.
 `durationMs` is measured for retrieval and for analysis; the case events have `null`. `needs_review` means
 a review is requested, not that it happened.
 
+### Information request events
+
+Written by `src/lib/information/` when facts a disruption report needs cannot be established (see
+`docs/information-requests.md`). Stage `review`. `caseId` is set for a request about a case and null for a
+request about a held signal. Metadata never contains question text, answers or message bodies; those are in
+`information_requests`.
+
+| Type | Status | `method` | Metadata (safe only) |
+| --- | --- | --- | --- |
+| `information.requested` | `waiting` | `rule: info-gaps.v1`, or `model: info-questions.v1:<provider>` when a model reworded the questions | `actor: system`, `requestId`, `questions`, `gaps` (comma-separated gap codes), `phrasedBy` |
+| `information.closed` | `completed` | `rule: info-gaps.v1` | `requestId`, `reason` (`no_longer_needed` or `superseded`) |
+| `information.provided` | `completed`, or `failed` when the investigation could not run | `system: information-answer.v1` | `actor` (answering member), `requestId`, `answered` (field count), `investigation` (run status); `errorClass` on failure |
+
+`information.requested` with status `waiting` means the team has been asked, not that anyone has answered.
+
 ### Phase 4 extraction events
 
 Written by `src/lib/investigation/extraction.ts` in the same transaction as the `ai_extractions` row (see
@@ -113,7 +130,8 @@ or cursors.
 | `connector.connected` | `completed` | `connector`, `connectionId`, `reconnected`, `userId` |
 | `connector.disconnected` | `completed` | `connector`, `connectionId`, `providerRevoked` |
 | `connector.poll_started` | `completed` | `connector`, `connectionId`, `runId` |
-| `connector.poll_completed` | `completed` | `connector`, `connectionId`, `runId`, `signalsIngested` |
+| `connector.message_received` | `completed` (case opened/updated), `waiting` (held or information requested), `skipped` (not relevant or already received), `failed` (rejected or investigation failed) | `connector`, `connectionId`, `runId`, `subject` (≤100 chars, the signal label; never the body), `result`, `caseId?`; `signalId` and `caseId` columns link the signal and case |
+| `connector.poll_completed` | `completed` | `connector`, `connectionId`, `runId`, `signalsIngested`, `trigger` (`manual`/`automatic`), and when reported: `messages`, `labelFound`, `label`, `unreadable`, `signalsDuplicate`, `signalsRejected`, `recordsInserted`, `recordsUpdated` |
 | `connector.poll_failed` | `failed` | `connector`, `connectionId`, `runId`, `signalsIngested` (+ `errorClass`) |
 
 Append-only tables `tool_calls` and `connector_runs` mirror these for the Integrations activity feed.
@@ -155,5 +173,6 @@ The question text, tool rows and model output are never in event metadata; they 
 - Dedupe by `id`; sort by `occurredAt` then `sequence`.
 - Show connection state (connected, reconnecting, stale, disconnected) separately from event status.
 - Handle permission errors and unavailable data with explicit states, not empty tables.
-- Limitation: there is no live stream yet. Connection state is "Persisted snapshot"; reload (or the
-  Integrations activity poll) shows new events.
+- Live updates use an authenticated WebSocket at `/api/live`. The socket carries event id, sequence, type
+  and time only. The page then re-reads the store. If the socket drops, the workspace says live updates are
+  disconnected and polls until it returns.

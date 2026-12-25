@@ -4,7 +4,13 @@ import { AdapterFetchError, fetchProviderJson } from "../fetch";
 import { MAX_RECORDS_PER_SYNC, type AccountIdentity, type ProviderAdapter, type ProviderCall, type SyncBatch, type SyncContext } from "./types";
 
 const API = "https://gmail.googleapis.com/gmail/v1/users/me";
-export const DEFAULT_GMAIL_LABEL = "Suppliers";
+/** Gmail's system inbox label. New connections read the inbox, filtered to supply-related mail. */
+export const INBOX_LABEL = "INBOX";
+export const DEFAULT_GMAIL_LABEL = INBOX_LABEL;
+/** Default of earlier connections. When this label does not exist in the mailbox, the inbox is read instead. */
+export const LEGACY_DEFAULT_LABEL = "Suppliers";
+/** Gmail tabs that never carry supplier mail. Messages with these labels are skipped when reading the inbox. */
+const SKIPPED_CATEGORIES = ["CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_UPDATES", "CATEGORY_FORUMS"];
 /** First sync (no cursor) only looks back this far. */
 export const INITIAL_LOOKBACK_DAYS = 14;
 const EXCERPT_MAX = 600;
@@ -52,6 +58,7 @@ const partSchema: z.ZodType<Part> = z.lazy(() =>
 );
 const messageSchema = z.object({
   id: z.string().max(64),
+  labelIds: z.array(z.string().max(200)).max(200).optional(),
   internalDate: z.string().regex(/^\d{1,16}$/).optional(),
   snippet: z.string().max(2000).optional(),
   payload: z
@@ -108,6 +115,18 @@ function cleanText(text: string): string {
 
 const PO_PATTERN = /\bP\.?O\.?\s*(?:#|no\.?|number)?\s*[-:]?\s*([A-Z]{0,4}-?\d{2,12})\b/i;
 const QUANTITY_PATTERN = /\b(\d{1,3}(?:,\d{3})+|\d{1,9}(?:\.\d+)?)\s*(meters|metres|meter|metre|m|yards|yard|yds|yd|kgs|kg|kilograms|pcs|pieces|piece|units)\b/i;
+
+const SUPPLY_TERMS =
+  /\b(delay(?:s|ed|ing)?|late|postpone(?:d)?|reschedul(?:e|ed)|shortage|short[- ]?shipp?(?:ed|ment)?|on hold|held up|orders?|purchase|p\.?o\.?|shipments?|shipping|shipped|deliver(?:y|ies|ed)?|dispatch(?:ed)?|consignment|container|vessel|eta|etd|suppliers?|vendors?|fabrics?|yarn|trims?|materials?|invoice|stock|inventory|production|factory|warehouse|lot|quality|inspection|rejected)\b/i;
+
+/**
+ * Deterministic gate used only when reading the whole inbox: whether a message talks about orders, supply or
+ * logistics at all. Messages that do not are skipped (counted, never stored); everything that does is ingested
+ * and triaged as usual, so uncertain supply mail is held for a person rather than dropped.
+ */
+export function looksSupplyRelated(text: string): boolean {
+  return SUPPLY_TERMS.test(text) || PO_PATTERN.test(text) || QUANTITY_PATTERN.test(text);
+}
 
 /** Deterministic, reported-only hints. A matched purchase order number is a claim from the email, not a verified link. */
 export function extractHints(text: string): Pick<SignalInput, "references" | "quantity"> {
@@ -173,11 +192,17 @@ export const gmailAdapter: ProviderAdapter = {
   },
 
   async fetchBatch(ctx: SyncContext): Promise<SyncBatch> {
-    const label = sanitizeLabel(ctx.connection.settings.label);
-    const id = await labelId(ctx, label);
-    if (!id) {
-      return { signals: [], records: null, cursor: undefined, metadata: { labelFound: false, messages: 0 } };
+    const configured = sanitizeLabel(ctx.connection.settings.label);
+    let label = configured;
+    let id = await labelId(ctx, label);
+    if (!id && configured === LEGACY_DEFAULT_LABEL) {
+      label = INBOX_LABEL;
+      id = await labelId(ctx, label);
     }
+    if (!id) {
+      return { signals: [], records: null, cursor: undefined, metadata: { labelFound: false, label: configured, messages: 0 } };
+    }
+    const inbox = label === INBOX_LABEL;
 
     let ids: string[] = [];
     let cursor: string | null = null;
@@ -206,7 +231,12 @@ export const gmailAdapter: ProviderAdapter = {
       const profile = parse(profileSchema, await get(ctx, "/profile"), "profile");
       const list = parse(
         listSchema,
-        await get(ctx, `/messages?labelIds=${encodeURIComponent(id)}&q=${encodeURIComponent(`newer_than:${INITIAL_LOOKBACK_DAYS}d`)}&maxResults=${MAX_RECORDS_PER_SYNC}`),
+        await get(
+          ctx,
+          `/messages?labelIds=${encodeURIComponent(id)}&q=${encodeURIComponent(
+            `newer_than:${INITIAL_LOOKBACK_DAYS}d${inbox ? " -category:promotions -category:social -category:updates -category:forums" : ""}`,
+          )}&maxResults=${MAX_RECORDS_PER_SYNC}`,
+        ),
         "list",
       );
       ids = (list.messages ?? []).map((m) => m.id);
@@ -216,17 +246,23 @@ export const gmailAdapter: ProviderAdapter = {
     const capped = [...new Set(ids)].slice(0, MAX_RECORDS_PER_SYNC);
     const signals: SignalInput[] = [];
     let unreadable = 0;
+    let notSupply = 0;
     for (const messageId of capped) {
       const message = parse(messageSchema, await get(ctx, `/messages/${encodeURIComponent(messageId)}?format=full`, 512 * 1024), "message");
+      if (inbox && (message.labelIds ?? []).some((l) => SKIPPED_CATEGORIES.includes(l))) {
+        notSupply += 1;
+        continue;
+      }
       const signal = messageToSignal(message);
-      if (signal) signals.push(signal);
-      else unreadable += 1;
+      if (!signal) unreadable += 1;
+      else if (inbox && !looksSupplyRelated(`${signal.label} ${signal.excerpt ?? ""}`)) notSupply += 1;
+      else signals.push(signal);
     }
     return {
       signals,
       records: null,
       cursor,
-      metadata: { mode, labelFound: true, messages: capped.length, moreAvailable: !complete, unreadable },
+      metadata: { mode, labelFound: true, label, messages: capped.length - notSupply, notSupply, moreAvailable: !complete, unreadable },
     };
   },
 };

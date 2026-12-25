@@ -27,6 +27,7 @@ const down: AiProvider = {
   kind: "ollama",
   model: "qwen2.5:3b",
   label: "local Ollama (qwen2.5:3b)",
+  remote: false,
   generateJson: async () => {
     throw new AiUnavailableError("unreachable");
   },
@@ -97,7 +98,7 @@ describe("ingestAndInvestigate with AI extraction", () => {
 
   it("skips duplicates, irrelevant and rejected submissions without calling a model", async () => {
     const generate = vi.fn(MockProvider.prototype.generateJson);
-    const counting: AiProvider = { kind: "mock", model: "mock-extractor-1", label: "mock", generateJson: generate };
+    const counting: AiProvider = { kind: "mock", model: "mock-extractor-1", label: "mock", remote: false, generateJson: generate };
     const { ingest } = await setup({ provider: counting, timeoutMs: 1000, maxRetries: 0 });
     await ingest(TRIM);
     expect(generate).toHaveBeenCalledTimes(1);
@@ -114,6 +115,49 @@ describe("ingestAndInvestigate with AI extraction", () => {
     const res = await ingest(TRIM);
     expect(res.extraction).toEqual({ status: "failed", extractionId: null, detail: "internal_error" });
     expect(await rt.repo.getSignal(T, res.outcome.signalId)).not.toBeNull();
+  });
+});
+
+describe("remote provider opt-in", () => {
+  function remote() {
+    const generateJson = vi.fn(async () => ({ text: JSON.stringify({ purchaseOrder: { value: "PO-77210", quote: "PO-77210" } }), usage: { inputTokens: 1, outputTokens: 1 } }));
+    const provider: AiProvider = { kind: "openai", model: "gpt-test", label: "OpenAI (gpt-test)", remote: true, generateJson };
+    return { provider, generateJson };
+  }
+
+  it("never sends signal text to a remote provider when the organization has not turned AI on", async () => {
+    const { provider, generateJson } = remote();
+    const { rt, ingest } = await setup(AI_OFF);
+    const res = await ingest(TRIM);
+    rt.ai = { provider, timeoutMs: 1000, maxRetries: 0 };
+    const deps = depsOf(rt).extraction!;
+    expect(await extractForSignal(T, res.outcome.signalId, deps)).toEqual({ status: "disabled", extractionId: null, detail: "organization_ai_off" });
+    expect(await extractForSignal(T, res.outcome.signalId, { ...deps, remoteAllowed: async () => false })).toMatchObject({ status: "disabled" });
+    expect((await backfillExtractions(T, deps)).byStatus.disabled).toBe(1);
+    expect(generateJson).not.toHaveBeenCalled();
+    expect(rt.db.extractions).toHaveLength(0);
+  });
+
+  it("calls the remote provider once the organization opted in, asking for that tenant only", async () => {
+    const { provider, generateJson } = remote();
+    const { rt, ingest } = await setup(AI_OFF);
+    const res = await ingest(TRIM);
+    rt.ai = { provider, timeoutMs: 1000, maxRetries: 0 };
+    const remoteAllowed = vi.fn(async (tenantId: string) => tenantId === T);
+    const out = await extractForSignal(T, res.outcome.signalId, { ...depsOf(rt).extraction!, remoteAllowed });
+    expect(out.status).toBe("completed");
+    expect(remoteAllowed).toHaveBeenCalledWith(T);
+    expect(generateJson).toHaveBeenCalledTimes(1);
+    expect(rt.db.extractions[0]).toMatchObject({ provider: "openai", model: "gpt-test" });
+  });
+
+  it("does not consult the opt-in for local providers", async () => {
+    const { rt, ingest } = await setup(AI_OFF);
+    const res = await ingest(TRIM);
+    rt.ai = MOCK_AI;
+    const remoteAllowed = vi.fn(async () => false);
+    expect((await extractForSignal(T, res.outcome.signalId, { ...depsOf(rt).extraction!, remoteAllowed })).status).toBe("completed");
+    expect(remoteAllowed).not.toHaveBeenCalled();
   });
 });
 

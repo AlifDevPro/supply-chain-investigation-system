@@ -45,6 +45,14 @@ describe("parseEnv", () => {
     ).toThrow(/loopback/);
   });
 
+  it("requires the OpenAI key and model for AI_PROVIDER=openai, without echoing the key", () => {
+    expect(() => parseEnv({ ...DB, AI_PROVIDER: "openai" })).toThrow(/OPENAI_API_KEY/);
+    const key = "sk-test-0123456789abcdefghij";
+    expect(parseEnv({ ...DB, AI_PROVIDER: "openai", OPENAI_API_KEY: key, OPENAI_MODEL: "gpt-test" }).AI_PROVIDER).toBe("openai");
+    expect(() => parseEnv({ ...DB, AI_PROVIDER: "openai", OPENAI_MODEL: "gpt-test" })).toThrow(/^(?!.*sk-test)/s);
+    expect(() => parseEnv({ ...DB, AI_PROVIDER: "remote" })).toThrow(EnvError);
+  });
+
   it("requires OAuth client IDs and secrets in pairs", () => {
     expect(() => parseEnv({ ...DB, GOOGLE_CLIENT_ID: "client-id-value" })).toThrow(/GOOGLE_CLIENT_ID/);
     expect(parseEnv({ ...DB, GOOGLE_CLIENT_ID: "client-id-value", GOOGLE_CLIENT_SECRET: "client-secret-value" }).GOOGLE_CLIENT_ID).toBe("client-id-value");

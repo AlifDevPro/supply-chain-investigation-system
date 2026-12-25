@@ -49,6 +49,8 @@ export type IntegrationsViewData = {
     ownApps: Record<ConnectableProviderId, OwnAppView | null>;
   };
   connections: ConnectionView[];
+  /** How often the server checks connected sources by itself, in seconds. 0 means automatic checking is off. */
+  autoSyncSeconds: number;
   ingest: {
     activeKeys: number;
     bySystem: Array<{ system: string; count: number; lastReceived: string }>;

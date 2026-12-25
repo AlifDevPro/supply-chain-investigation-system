@@ -3,7 +3,7 @@
  * may ask the server to run tools. Everything a model returns is untrusted: tool arguments are validated by the
  * tool registry and the final text by the assistant output schema.
  */
-export type ChatProviderKind = "openai";
+export type ChatProviderKind = "openai" | "ollama";
 
 export interface ChatToolSpec {
   name: string;
@@ -47,5 +47,7 @@ export interface ChatModel {
   readonly provider: ChatProviderKind;
   readonly model: string;
   readonly label: string;
+  /** True when requests leave this machine. */
+  readonly remote: boolean;
   turn(request: ChatTurnRequest): Promise<ChatTurnResult>;
 }

@@ -1,4 +1,4 @@
-import type { InvestigationEvent } from "@/lib/domain/events";
+import type { InvestigationEvent, Stage } from "@/lib/domain/events";
 import type { SignalRecord, TriageResult } from "@/lib/domain/processing";
 import type { NormalizedSignal, ReferenceKey, ValidationIssue } from "@/lib/domain/signal-input";
 import type { SignalRef } from "@/lib/ingestion/dedupe";
@@ -58,7 +58,11 @@ export interface SignalRepository {
   listSignals(tenantId: string, options: ListOptions): Promise<SignalRecord[]>;
   getSignal(tenantId: string, id: string): Promise<StoredSignal | null>;
   /** Newest first (occurredAt, then sequence). */
-  listEvents(tenantId: string, options: ListOptions & { correlationId?: string }): Promise<InvestigationEvent[]>;
+  listEvents(tenantId: string, options: ListOptions & { correlationId?: string; stage?: Stage }): Promise<InvestigationEvent[]>;
+  /** Highest stored sequence for this organization, or 0 when there are no events. */
+  latestEventSequence(tenantId: string): Promise<number>;
+  /** Events with sequence greater than `afterSequence`, oldest sequence first. */
+  listEventsAfterSequence(tenantId: string, afterSequence: number, limit: number): Promise<InvestigationEvent[]>;
   close(): Promise<void>;
 }
 

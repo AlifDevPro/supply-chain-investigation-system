@@ -39,13 +39,13 @@ describe("secrets and server-only boundaries", () => {
   });
 
   it("server-only modules import 'server-only'", () => {
-    for (const f of ["lib/env.ts", "lib/runtime.ts", "lib/db/postgres-client.ts", "lib/auth/session.ts", "lib/mcp/http.ts"]) {
+    for (const f of ["lib/env.ts", "lib/runtime.ts", "lib/runtime-base.ts", "lib/db/postgres-client.ts", "lib/auth/session.ts", "lib/mcp/http.ts", "lib/live/attach.ts"]) {
       expect(read(path.join(SRC, f)), f).toMatch(/^import "server-only";/m);
     }
   });
 
   it("client components never import server-only modules", () => {
-    const forbidden = /from "@\/lib\/(runtime|env|db\/|store\/|data"|data\/)/;
+    const forbidden = /from "@\/lib\/(runtime|runtime-base|env|db\/|store\/|data"|data\/)/;
     const clients = files.filter((f) => /^\s*["']use client["']/.test(read(f).trimStart()));
     expect(clients.length).toBeGreaterThan(0);
     const offenders = clients.filter((f) => forbidden.test(read(f)));

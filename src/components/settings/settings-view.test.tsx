@@ -43,16 +43,25 @@ const SAMPLE: SettingsData = {
   aiMaxRetries: 1,
   mcpTimeoutMs: 5000,
   ruleVersions: { triage: "triage.v1", extraction: "signal-extraction.v1" },
-  ai: { configured: true, model: "gpt-test", enabled: false, updatedBy: null, updatedAt: null },
+  ai: { configured: true, provider: "openai", remote: true, model: "gpt-test", enabled: false, updatedBy: null, updatedAt: null },
 };
 
 describe("SettingsView", () => {
   it("shows AI status and lets a manager turn it on, never showing the key", () => {
     render(<SettingsView data={SAMPLE} />);
-    expect(screen.getByRole("heading", { name: "Ask AI" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "AI" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Turn on AI" })).toBeEnabled();
     expect(screen.getByText("gpt-test")).toBeInTheDocument();
+    expect(screen.getByText("OpenAI (remote)")).toBeInTheDocument();
+    expect(screen.getByText(/will be sent to OpenAI/)).toBeInTheDocument();
     expect(screen.queryByText(/sk-/)).toBeNull();
+  });
+
+  it("says data stays on the server when the provider is a local model", () => {
+    render(<SettingsView data={{ ...SAMPLE, ai: { ...SAMPLE.ai, provider: "ollama", remote: false, model: "qwen2.5:7b" } }} />);
+    expect(screen.getByText("Local model (Ollama, on this server)")).toBeInTheDocument();
+    expect(screen.getByText(/processed by the local model on this server/)).toBeInTheDocument();
+    expect(screen.queryByText(/sent to OpenAI/)).toBeNull();
   });
 
   it("hides the AI toggle from non-managers and disables it without a server key", () => {

@@ -1,0 +1,13 @@
+{
+	"folders": [
+		{
+			"name": "supply-chain-investigation",
+			"path": "."
+		},
+		{
+			"name": "Home Page UI Refference",
+			"path": "../UI Refference/Home Page UI Refference"
+		}
+	],
+	"settings": {}
+}

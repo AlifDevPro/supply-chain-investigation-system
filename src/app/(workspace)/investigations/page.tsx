@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PageHeader } from "@/components/common/page-header";
 import { InvestigationsTable } from "@/components/investigations/investigations-table";
-import { FreshnessIndicator } from "@/components/provenance/freshness-indicator";
 import { DataErrorView } from "@/components/states/data-error-view";
 import { EmptyState, StaleDataBanner } from "@/components/states/state-views";
 import { ConnectSourcesEmpty } from "@/components/states/connect-sources-empty";
@@ -33,11 +32,7 @@ export default async function InvestigationsPage({
   const { freshness, cases, ref } = result.data;
   return (
     <div className="space-y-5">
-      <PageHeader
-        title="Investigations"
-        description={DESCRIPTION}
-        actions={<FreshnessIndicator asOf={freshness.asOf} source={freshness.source} stale={freshness.stale} />}
-      />
+      <PageHeader title="Investigations" description={DESCRIPTION} />
       {ref ? (
         <p className="text-dense text-muted-foreground">
           Filtered to cases mentioning <span className="font-mono text-xs">{ref}</span>.{" "}
@@ -58,9 +53,7 @@ export default async function InvestigationsPage({
             : "Filtered-out signals are still in Live Activity."}
         </EmptyState>
       ) : (
-        <div className="rounded-2xl bg-card p-3 shadow-float">
-          <InvestigationsTable cases={cases} pageSize={10} />
-        </div>
+        <InvestigationsTable cases={cases} pageSize={10} />
       )}
     </div>
   );

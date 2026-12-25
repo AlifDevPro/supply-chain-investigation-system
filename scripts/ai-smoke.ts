@@ -1,6 +1,7 @@
 /**
- * One SYNTHETIC extraction against the configured AI_PROVIDER, to check that a local model is reachable and
- * returns usable output. Needs no database. Prints status, latency and counts only, never model text.
+ * One SYNTHETIC extraction against the configured AI_PROVIDER, to check that the model (local Ollama or OpenAI) is
+ * reachable and returns usable output. Sends only the fixed synthetic sentence below, never organization data.
+ * Needs no database. Prints status, latency and counts only, never model text.
  * Run: npm run ai:smoke
  */
 import { createAiConfig } from "@/lib/ai/config";
@@ -12,7 +13,7 @@ async function main() {
   const env = parseEnv(process.env);
   const ai = createAiConfig(env);
   if (!ai.provider) {
-    console.error("AI_PROVIDER is none (AI off). Set AI_PROVIDER=mock or AI_PROVIDER=ollama with OLLAMA_MODEL.");
+    console.error("AI_PROVIDER is none (AI off). Set AI_PROVIDER=mock, ollama (with OLLAMA_MODEL) or openai (with OPENAI_API_KEY and OPENAI_MODEL).");
     process.exit(1);
   }
   const normalized = normalizeSignal({

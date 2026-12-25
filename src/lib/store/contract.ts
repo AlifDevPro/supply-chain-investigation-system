@@ -140,6 +140,12 @@ export function describeSignalRepositoryContract(name: string, create: () => Pro
       expect(events[0]!.tenantId).toBe(TENANT_A);
       const byCorrelation = await repo.listEvents(TENANT_A, { limit: 10, correlationId: "corr-none" });
       expect(byCorrelation).toEqual([]);
+      expect((await repo.listEvents(TENANT_A, { limit: 10, stage: "validated" })).map((e) => e.type)).toEqual(["signal.validated"]);
+      const latest = await repo.latestEventSequence(TENANT_A);
+      expect(latest).toBe(events[0]!.sequence);
+      const afterFirst = await repo.listEventsAfterSequence(TENANT_A, events[2]!.sequence, 10);
+      expect(afterFirst.map((e) => e.type)).toEqual(["signal.validated", "triage.completed"]);
+      expect(await repo.listEventsAfterSequence(TENANT_A, latest, 10)).toEqual([]);
       await close?.();
     });
 
@@ -153,6 +159,9 @@ export function describeSignalRepositoryContract(name: string, create: () => Pro
       expect(await repo.getSignal(TENANT_B, "SIG-1")).toBeNull();
       expect(await repo.listEvents(TENANT_B, { limit: 10 })).toEqual([]);
       expect(await repo.listEvents(TENANT_B, { limit: 10, correlationId: "corr-1" })).toEqual([]);
+      expect(await repo.listEvents(TENANT_B, { limit: 10, stage: "received" })).toEqual([]);
+      expect(await repo.latestEventSequence(TENANT_B)).toBe(0);
+      expect(await repo.listEventsAfterSequence(TENANT_B, 0, 10)).toEqual([]);
       const probe = makeStored("x", TENANT_A, { sourceRecordId: "msg-1" });
       await repo.transaction(async (tx) => {
         expect(await tx.findCanonicalByRecord(TENANT_B, probe.sourceSystem!, "MSG-1")).toEqual([]);

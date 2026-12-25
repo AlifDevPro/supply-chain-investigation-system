@@ -17,6 +17,10 @@ import type { BusinessRecordReader } from "./reader";
 import { mergeReferences, toCaseSignal, type CaseSignal } from "./signals";
 import { syncProposedActions } from "@/lib/actions/propose";
 import type { GovernanceRepository } from "@/lib/store/governance-types";
+import { heldSignalNeedsInformation, informationGaps, type InformationGap } from "@/lib/information/gaps";
+import { syncInformationRequest, type InformationSyncDeps } from "@/lib/information/sync";
+import type { InformationTarget } from "@/lib/store/information-types";
+import { logEvent } from "@/lib/log";
 
 export interface InvestigationDeps {
   signals: SignalRepository;
@@ -26,6 +30,8 @@ export interface InvestigationDeps {
   /** AI fact extraction after ingestion. Absent means it is not wired here and is reported as disabled. */
   extraction?: ExtractionDeps;
   governance?: GovernanceRepository;
+  /** Questions for the team when facts are missing. Absent means requests are not wired here. */
+  information?: InformationSyncDeps;
 }
 
 /** Who started the run. `system` for automatic runs; otherwise the signed-in user's display name. */
@@ -185,6 +191,23 @@ function runEvents(
   }
 }
 
+/** Information requests never fail a run: the case and its evidence are already stored. */
+async function requestInformation(
+  deps: InvestigationDeps,
+  tenantId: string,
+  target: InformationTarget,
+  gaps: readonly InformationGap[],
+  context: { label: string; correlationId: string; signalId: string | null },
+  clock: Clock,
+): Promise<void> {
+  if (!deps.information) return;
+  try {
+    await syncInformationRequest(deps.information, { tenantId, target, gaps, ...context, investigations: deps.investigations, clock });
+  } catch (error) {
+    logEvent("error", "information.sync_failed", { errorClass: classifyError(error), target: "caseId" in target ? "case" : "signal" });
+  }
+}
+
 async function recordFailure(
   deps: InvestigationDeps,
   tenantId: string,
@@ -222,6 +245,7 @@ async function persistAttempt(
     trigger: RunTrigger;
     actor: Actor;
     origin: StoredCase["origin"];
+    requestInformation: boolean;
   },
   clock: Clock,
 ): Promise<InvestigationOutcome> {
@@ -329,6 +353,12 @@ async function persistAttempt(
       now: finishedAt,
     });
   }
+  if (input.requestInformation) {
+    const context = { label: plan.signals[plan.signals.length - 1]?.normalized.label ?? stored.title, correlationId, signalId: input.signal?.id ?? null };
+    // A held signal that now belongs to a case is asked about through the case from here on.
+    if (input.signal) await requestInformation(deps, tenantId, { signalId: input.signal.id }, [], context, clock);
+    await requestInformation(deps, tenantId, { caseId: plan.caseId }, informationGaps(plan.signals, result.retrieved), context, clock);
+  }
   return { status: plan.existing ? "updated" : "created", caseId: plan.caseId, runId: run.id, detail: null };
 }
 
@@ -353,7 +383,15 @@ export async function investigateSignal(
   tenantId: string,
   signalId: string,
   deps: InvestigationDeps,
-  options: { operator?: boolean; trigger?: RunTrigger; actor?: Actor } = {},
+  options: {
+    operator?: boolean;
+    trigger?: RunTrigger;
+    actor?: Actor;
+    /** Link to this case regardless of references: a team member's answer to the case's information request. */
+    attachTo?: string;
+    /** Default true. False skips information requests for this run (an intermediate run of a multi-step change). */
+    requestInformation?: boolean;
+  } = {},
 ): Promise<InvestigationOutcome> {
   const clock = deps.clock ?? systemClock;
   const signal = await deps.signals.getSignal(tenantId, signalId);
@@ -363,21 +401,38 @@ export async function investigateSignal(
   const trigger: RunTrigger = options.trigger ?? (operator ? "operator_open" : "signal");
   const caseSignal = toCaseSignal(signal);
   const references = caseSignal ? mergeReferences([caseSignal]) : {};
-  return withRetries(() =>
+  const attachTo = options.attachTo;
+  const outcome = await withRetries(() =>
     persistAttempt(
       deps,
       tenantId,
       {
-        decide: (open) =>
-          decideCase({ processingStatus: signal.processingStatus, triageOutcome: signal.triageOutcome, references }, open, { operator }),
+        decide: (open): CaseDecision => {
+          if (attachTo && signal.processingStatus !== "rejected" && signal.processingStatus !== "duplicate") {
+            return { action: "attach", caseId: attachTo, reason: "information_answer" };
+          }
+          return decideCase({ processingStatus: signal.processingStatus, triageOutcome: signal.triageOutcome, references }, open, { operator });
+        },
         signal,
         trigger,
         actor: options.actor ?? "system",
         origin: operator ? "operator" : "automatic",
+        requestInformation: options.requestInformation ?? true,
       },
       clock,
     ),
   );
+  if (outcome.status === "held" && caseSignal && (options.requestInformation ?? true) && heldSignalNeedsInformation(caseSignal)) {
+    await requestInformation(
+      deps,
+      tenantId,
+      { signalId: signal.id },
+      informationGaps([caseSignal], null),
+      { label: caseSignal.normalized.label, correlationId: signal.correlationId, signalId: signal.id },
+      clock,
+    );
+  }
+  return outcome;
 }
 
 export interface BackfillSummary {
@@ -425,6 +480,7 @@ export async function reinvestigateCase(
         trigger: options.trigger ?? "operator_rerun",
         actor: options.actor ?? "system",
         origin: existing.case.origin,
+        requestInformation: true,
       },
       clock,
     ),

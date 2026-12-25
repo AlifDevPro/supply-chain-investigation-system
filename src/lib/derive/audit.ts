@@ -26,6 +26,9 @@ const TYPE_ACTION: Partial<Record<EventType, string>> = {
   "investigation.created": "Investigation created",
   "investigation.updated": "Investigation updated",
   "investigation.needs_review": "Review requested",
+  "information.requested": "Information requested from the team",
+  "information.provided": "Information provided",
+  "information.closed": "Information request closed",
   "review.completed": "Review completed",
   "action.approved": "Action approved",
   "action.execution_started": "Action execution started",
@@ -44,6 +47,11 @@ const TYPE_ACTION: Partial<Record<EventType, string>> = {
   "assistant.answered": "AI question answered",
   "assistant.failed": "AI question failed",
 };
+
+/** Plain-language name of what an event records, e.g. "Member invited". */
+export function eventActionLabel(e: Pick<InvestigationEvent, "type" | "stage">): string {
+  return TYPE_ACTION[e.type] ?? `${STAGE_LABELS[e.stage]} · ${e.type}`;
+}
 
 function actorOf(e: InvestigationEvent): string {
   const raw = e.metadata.actor;
@@ -67,7 +75,7 @@ export function auditTrail(events: readonly InvestigationEvent[]): AuditRow[] {
       at: e.occurredAt,
       actor: actorOf(e),
       type: e.type,
-      action: TYPE_ACTION[e.type] ?? `${STAGE_LABELS[e.stage]} · ${e.type}`,
+      action: eventActionLabel(e),
       target: targetOf(e),
       caseId: e.caseId,
       signalId: e.signalId,

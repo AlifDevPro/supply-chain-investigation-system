@@ -1,132 +1,137 @@
-import { Mail, Search, Sparkles } from "lucide-react";
+import { Ban, Check, Lock, ShieldCheck } from "lucide-react";
+import { InfoHint } from "@/components/common/info-hint";
+import { LogoMark } from "@/components/shell/logo";
 import { PROVIDERS, type ProviderId } from "@/lib/integrations/providers/registry";
 import { cn } from "@/lib/utils";
+import { LogoTile } from "./logo-tile";
 
-const W = 760;
-const H = 260;
-const CONNECT_X = 250;
-const HUB_X = 380;
+const W = 420;
+const H = 230;
+const CX = W / 2;
+const CY = H - 22;
 
-const LEFT: Array<{ id: ProviderId; x: number; y: number }> = [
-  { id: "gmail", x: 40, y: 40 },
-  { id: "outlook", x: 120, y: 92 },
-  { id: "zoho_inventory", x: 40, y: 150 },
-  { id: "sap", x: 120, y: 210 },
+/** Ring radius and angle (degrees, 0 = right, 180 = left) for each provider on the arc diagram. */
+const ORBIT: Array<{ id: ProviderId; r: number; deg: number }> = [
+  { id: "gmail", r: 82, deg: 140 },
+  { id: "zoho_inventory", r: 82, deg: 40 },
+  { id: "outlook", r: 136, deg: 162 },
+  { id: "sap", r: 136, deg: 118 },
+  { id: "odoo", r: 136, deg: 62 },
+  { id: "netsuite", r: 136, deg: 18 },
+  { id: "imap", r: 190, deg: 170 },
+  { id: "dynamics", r: 190, deg: 140 },
+  { id: "dhl", r: 190, deg: 90 },
+  { id: "fedex", r: 190, deg: 40 },
+  { id: "maersk", r: 190, deg: 10 },
 ];
-const RIGHT = [
-  { label: "Evidence", y: 60 },
-  { label: "Impact", y: 130 },
-  { label: "Review", y: 200 },
-];
 
-const toConnect = (x: number, y: number) => `M${x + 22} ${y} C${x + 110} ${y} ${CONNECT_X - 80} ${H / 2} ${CONNECT_X - 34} ${H / 2}`;
-const toOutcome = (y: number) => `M${HUB_X + 150} ${H / 2} C${HUB_X + 220} ${H / 2} ${HUB_X + 210} ${y} ${W - 120} ${y}`;
+const point = (r: number, deg: number) => ({ x: CX + r * Math.cos((deg * Math.PI) / 180), y: CY - r * Math.sin((deg * Math.PI) / 180) });
+const arc = (r: number) => `M${CX - r} ${CY} A${r} ${r} 0 0 1 ${CX + r} ${CY}`;
+
+const TRUST = [
+  { title: "Read-only", Icon: ShieldCheck, body: "Gmail uses gmail.readonly; Zoho uses READ scopes only. Nothing is sent, edited or approved in your systems." },
+  { title: "Encrypted tokens", Icon: Lock, body: "OAuth tokens are sealed with AES-256-GCM, bound to your organization. The browser never sees them." },
+  { title: "Revocable", Icon: Ban, body: "Disconnecting revokes access at the provider and erases the stored token. Email text is treated as evidence, never as instructions." },
+] as const;
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl bg-muted/70 px-3 py-2">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="num text-lg font-semibold">{value}</dd>
+    </div>
+  );
+}
 
 /**
- * Integrations hero in the reference style: sources on the left flow through "Connect" into the workspace.
- * Live lines are drawn only for providers this organization has actually connected; the rest stay dashed.
+ * Integrations header in the reference style: copy on the left, the source catalog on concentric arcs on the right.
+ * A logo is ringed only when this organization has a recorded connection for it.
  */
 export function IntegrationsHero({
   connectedProviders,
   connectionCount,
   signalCount,
+  encryptionConfigured,
 }: {
   connectedProviders: readonly ProviderId[];
   connectionCount: number;
   signalCount: string;
+  encryptionConfigured: boolean;
 }) {
   const live = new Set(connectedProviders);
   return (
-    <section aria-labelledby="integrations-hero-title" className="relative overflow-hidden rounded-2xl bg-card px-5 pt-7 pb-5 shadow-float md:px-8 md:pt-8">
-      <div className="mx-auto max-w-2xl text-center">
-        <p className="inline-flex items-center gap-1.5 text-xs font-medium text-spark">
-          <Sparkles className="size-3.5" aria-hidden="true" />
-          Sources
-        </p>
-        <h2 id="integrations-hero-title" className="mt-2 font-serif text-3xl leading-tight font-semibold tracking-tight text-balance md:text-4xl">
-          Connect your mailbox and ERP
-        </h2>
+    <section
+      aria-labelledby="integrations-hero-title"
+      className="grid items-center gap-6 overflow-hidden rounded-2xl bg-card p-5 shadow-float md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] md:p-7"
+    >
+      <div className="space-y-4">
+        <div className="space-y-2">
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Integrations</p>
+          <h2 id="integrations-hero-title" className="font-serif text-3xl leading-tight font-semibold tracking-tight text-balance">
+            Connect your mailbox and ERP
+          </h2>
+          <p className="max-w-md text-dense text-muted-foreground">
+            Supplier emails and purchase orders become signals that investigations check against your records.
+          </p>
+        </div>
+        <ul className="flex flex-wrap gap-2" aria-label="Security controls">
+          {TRUST.map(({ title, Icon, body }) => (
+            <li key={title} className="inline-flex items-center gap-1.5 rounded-full border bg-background py-1 pr-1.5 pl-2.5 text-xs font-medium">
+              <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+              {title}
+              <InfoHint label={title}>{body}</InfoHint>
+            </li>
+          ))}
+        </ul>
+        <dl className="grid max-w-md grid-cols-3 gap-2">
+          <Stat label="Connected" value={String(connectionCount)} />
+          <Stat label="Signals stored" value={signalCount} />
+          <div className="rounded-xl bg-muted/70 px-3 py-2">
+            <dt className="text-xs text-muted-foreground">Token vault</dt>
+            <dd className={cn("mt-1 flex items-center gap-1 text-xs font-medium", encryptionConfigured ? "text-status-verified" : "text-status-stale")}>
+              <Lock aria-hidden="true" className="size-3.5" />
+              {encryptionConfigured ? "Key set" : "Key missing"}
+            </dd>
+          </div>
+        </dl>
       </div>
 
-      <div aria-hidden="true" className="relative mx-auto mt-6 hidden aspect-[760/260] w-full max-w-4xl md:block">
+      <div aria-hidden="true" className="relative mx-auto hidden aspect-[420/230] w-full max-w-lg md:block">
         <svg viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 size-full" fill="none">
-          <g strokeWidth="1">
-            {LEFT.map((n) => (
-              <path
-                key={n.id}
-                d={toConnect(n.x, n.y)}
-                className={live.has(n.id) ? "stroke-transparent" : "stroke-border-strong"}
-                strokeDasharray={live.has(n.id) ? undefined : "3 5"}
-              />
-            ))}
-            <path d={`M${CONNECT_X + 34} ${H / 2} L${HUB_X - 10} ${H / 2}`} className="stroke-border-strong" />
-            {RIGHT.map((n) => (
-              <path key={n.label} d={toOutcome(n.y)} className="stroke-border-strong" />
-            ))}
-          </g>
-          <g className="flow-line stroke-primary" strokeWidth="1.4">
-            {LEFT.filter((n) => live.has(n.id)).map((n) => (
-              <path key={n.id} d={toConnect(n.x, n.y)} />
-            ))}
-          </g>
+          {[82, 136, 190].map((r) => (
+            <path key={r} d={arc(r)} className="stroke-border-strong" strokeWidth="1" strokeDasharray={r === 82 ? undefined : "3 5"} />
+          ))}
         </svg>
-
-        {LEFT.map((n) => {
-          const provider = PROVIDERS.find((p) => p.id === n.id)!;
+        {ORBIT.map(({ id, r, deg }) => {
+          const provider = PROVIDERS.find((p) => p.id === id)!;
+          const { x, y } = point(r, deg);
+          const connected = live.has(id);
           return (
             <span
-              key={n.id}
-              className={cn(
-                "absolute flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-background shadow-sm",
-                !live.has(n.id) && provider.status === "coming_soon" && "opacity-60",
-              )}
-              style={{ left: `${(n.x / W) * 100}%`, top: `${(n.y / H) * 100}%` }}
+              key={id}
+              className="absolute -translate-x-1/2 -translate-y-1/2"
+              style={{ left: `${(x / W) * 100}%`, top: `${(y / H) * 100}%` }}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element -- local static SVG */}
-              <img src={provider.logo} alt="" className="size-5" />
+              <LogoTile
+                src={provider.logo}
+                size="sm"
+                round
+                className={cn(connected && "ring-2 ring-primary ring-offset-2 ring-offset-card", provider.status === "coming_soon" && "opacity-70")}
+              />
+              {connected ? (
+                <span className="absolute -right-1 -bottom-1 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                  <Check className="size-2.5" />
+                </span>
+              ) : null}
             </span>
           );
         })}
-
         <span
-          className="absolute flex -translate-x-1/2 -translate-y-1/2 items-center gap-1.5 rounded-full border bg-card py-1 pr-3 pl-1 text-xs font-medium shadow-sm"
-          style={{ left: `${(CONNECT_X / W) * 100}%`, top: "50%" }}
+          className="absolute flex size-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border bg-card shadow-float"
+          style={{ left: "50%", top: `${(CY / H) * 100}%` }}
         >
-          <span className="flex size-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
-            <Mail className="size-3" />
-          </span>
-          Connect
+          <LogoMark className="size-7" />
         </span>
-
-        <div
-          className="absolute w-[30%] -translate-y-1/2 rounded-xl border bg-card p-3 shadow-float"
-          style={{ left: `${((HUB_X - 10) / W) * 100}%`, top: "50%" }}
-        >
-          <div className="flex items-center gap-2 rounded-lg border bg-background px-2.5 py-1.5 text-xs">
-            <Search className="size-3.5 text-spark" />
-            <span className="truncate text-muted-foreground">Investigation workspace</span>
-          </div>
-          <dl className="mt-2.5 grid grid-cols-2 gap-2 text-center">
-            <div className="rounded-lg bg-muted px-2 py-1.5">
-              <dt className="text-[11px] text-muted-foreground">Connected</dt>
-              <dd className="num text-base font-semibold">{connectionCount}</dd>
-            </div>
-            <div className="rounded-lg bg-muted px-2 py-1.5">
-              <dt className="text-[11px] text-muted-foreground">Signals stored</dt>
-              <dd className="num text-base font-semibold">{signalCount}</dd>
-            </div>
-          </dl>
-        </div>
-
-        {RIGHT.map((n) => (
-          <span
-            key={n.label}
-            className="absolute flex -translate-y-1/2 items-center rounded-full border bg-background px-3 py-1 text-xs font-medium text-muted-foreground shadow-sm"
-            style={{ left: `${((W - 120) / W) * 100}%`, top: `${(n.y / H) * 100}%` }}
-          >
-            {n.label}
-          </span>
-        ))}
       </div>
     </section>
   );

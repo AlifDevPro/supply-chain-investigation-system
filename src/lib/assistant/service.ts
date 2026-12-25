@@ -3,13 +3,13 @@ import type { ChatModel } from "@/lib/ai/chat";
 import type { AiQueryRow, AssistantRepository } from "@/lib/store/assistant-types";
 import type { EventDraft, SignalRepository } from "@/lib/store/types";
 import { DEFAULT_LIMITS, runAssistant, type AssistantLimits } from "./engine";
-import type { AssistantToolDeps } from "./tools";
+import type { AssistantToolDeps, AssistantToolName } from "./tools";
 import { MAX_QUESTION_CHARS, type AssistantFailureCode, type AssistantQueryView } from "./types";
 
 export interface AssistantServiceDeps {
   assistant: AssistantRepository;
   signals: Pick<SignalRepository, "transaction">;
-  /** Null when OPENAI_API_KEY / OPENAI_MODEL are not configured. */
+  /** Null when AI_PROVIDER has no chat model (none or mock). */
   model: ChatModel | null;
   tools: AssistantToolDeps;
   limits?: AssistantLimits;
@@ -87,6 +87,7 @@ export async function askAssistant(
   deps: AssistantServiceDeps,
   member: { tenantId: string; userId: string; displayName?: string },
   rawQuestion: string,
+  options: { onToolStart?: (tool: AssistantToolName) => void } = {},
 ): Promise<{ ok: true; view: AssistantQueryView } | { ok: false; failure: AssistantFailureCode }> {
   if (member.tenantId !== deps.tools.tenantId) throw new Error("Assistant tools must be scoped to the member's organization.");
   const question = rawQuestion.trim().slice(0, MAX_QUESTION_CHARS + 1);
@@ -96,7 +97,9 @@ export async function askAssistant(
   if (!settings?.enabled) return { ok: false, failure: "disabled" };
 
   const now = deps.now ?? (() => new Date());
-  const outcome = await runAssistant({ question, model: deps.model, deps: deps.tools, limits: deps.limits ?? DEFAULT_LIMITS });
+  const outcome = await runAssistant({ question, model: deps.model, deps: deps.tools, limits: deps.limits ?? DEFAULT_LIMITS,
+    onToolStart: options.onToolStart,
+  });
   const row: AiQueryRow = {
     tenantId: member.tenantId,
     id: deps.newId?.() ?? `AIQ-${randomUUID().slice(0, 12)}`,

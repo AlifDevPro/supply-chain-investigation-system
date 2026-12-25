@@ -6,18 +6,19 @@ import { axeViolations } from "@/test/axe";
 import { connectBlocker } from "./provider-catalog";
 import { IntegrationsView } from "./integrations-view";
 
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 vi.mock("@/app/(workspace)/integrations/actions", () => ({
   fetchIntegrationActivity: async () => ({ error: "Sign in required." }),
   syncNow: async () => ({ status: "idle" }),
   disconnectSource: async () => ({ status: "idle" }),
   updateGmailLabel: async () => ({ status: "idle" }),
-  saveOAuthApp: async () => ({ status: "idle" }),
-  removeOAuthApp: async () => ({ status: "idle" }),
 }));
 
 const EMPTY: IntegrationsViewData = {
   canManage: true,
   setup: { encryption: true, platform: { gmail: true, zoho_inventory: false }, ownApps: { gmail: null, zoho_inventory: null } },
+  autoSyncSeconds: 60,
   connections: [],
   ingest: { activeKeys: 0, bySystem: [] },
   mcp: { activeKeys: 0, tools: [{ name: "get_purchase_order", description: "Read one purchase order." }], recentCalls: [] },
@@ -38,79 +39,61 @@ const GMAIL: ConnectionView = {
   lastSyncAt: null,
   lastErrorClass: null,
   revokedAt: null,
-  credentialSource: "platform",
+  credentialSource: "organization",
   runs: [],
 };
 
 describe("IntegrationsView", () => {
-  it("lists the catalog with only Gmail and Zoho connectable and everything else marked Coming soon", async () => {
+  it("shows connectable sources as cards and every other provider under Coming soon", async () => {
     const { container } = render(<IntegrationsView data={EMPTY} />);
     const catalog = screen.getByRole("list", { name: "Providers" });
-    const soon = PROVIDERS.filter((p) => p.status !== "available").length;
-    expect(within(catalog).getAllByText("Coming soon")).toHaveLength(soon);
     expect(within(catalog).getByText("Gmail")).toBeInTheDocument();
-    // Zoho has no platform app, but a manager can still open Connect and add the organization's own app.
-    expect(within(catalog).getAllByRole("button", { name: "Connect" }).filter((b) => !b.hasAttribute("disabled"))).toHaveLength(2);
+    expect(within(catalog).getByText("Zoho Inventory")).toBeInTheDocument();
+    const soon = screen.getByRole("list", { name: "Coming soon" });
+    expect(within(soon).getAllByRole("listitem")).toHaveLength(PROVIDERS.filter((p) => p.status !== "available").length);
+    expect(screen.queryByRole("group", { name: "Filter by category" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Connected sources" })).toBeNull();
     expect(screen.getByText(/1 tools/)).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  it("filters the catalog by category", () => {
+  it("blocks a provider whose OAuth app is not configured on the server, naming the variables", () => {
     render(<IntegrationsView data={EMPTY} />);
-    fireEvent.click(screen.getByRole("button", { name: "ERP and inventory" }));
     const catalog = screen.getByRole("list", { name: "Providers" });
-    expect(within(catalog).queryByText("Gmail")).toBeNull();
-    expect(within(catalog).getByText("Zoho Inventory")).toBeInTheDocument();
+    const enabled = within(catalog)
+      .getAllByRole("button", { name: "Connect" })
+      .filter((b) => !b.hasAttribute("disabled"));
+    expect(enabled).toHaveLength(1);
+    expect(within(catalog).getByText("Server needs ZOHO_CLIENT_ID and ZOHO_CLIENT_SECRET")).toBeInTheDocument();
   });
 
-  it("connects in one click with the platform app and links to the server-side connect route", () => {
+  it("connects in one click and links to the server-side connect route, with no own-app fields", () => {
     render(<IntegrationsView data={EMPTY} />);
     const catalog = screen.getByRole("list", { name: "Providers" });
     fireEvent.click(within(catalog).getAllByRole("button", { name: "Connect" })[0]!);
     const dialog = screen.getByRole("dialog", { name: "Connect Gmail" });
-    expect(within(dialog).getByText("Platform app")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "About What never happens" })).toBeInTheDocument();
+    expect(within(dialog).getByText("What we read")).toBeInTheDocument();
     expect(within(dialog).getByRole("link", { name: /Continue to Google/ })).toHaveAttribute("href", "/api/integrations/gmail/connect");
+    expect(within(dialog).queryByText(/your own app/i)).toBeNull();
     expect(within(dialog).queryByLabelText("Client secret")).toBeNull();
   });
 
-  it("asks for the organization's own app when no platform app exists, with the redirect URI and scopes", async () => {
-    render(<IntegrationsView data={EMPTY} />);
-    fireEvent.click(screen.getByRole("button", { name: "ERP and inventory" }));
-    fireEvent.click(within(screen.getByRole("list", { name: "Providers" })).getByRole("button", { name: "Connect" }));
-    const dialog = screen.getByRole("dialog", { name: "Connect Zoho Inventory" });
-    expect(within(dialog).getByText("Not set up")).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Redirect URI")).toHaveTextContent("/api/integrations/zoho_inventory/callback");
-    expect(within(dialog).getByText("ZohoInventory.purchaseorders.READ")).toBeInTheDocument();
-    expect(within(dialog).getByLabelText("Client secret")).toHaveAttribute("type", "password");
-    expect(within(dialog).queryByRole("link", { name: /Continue to/ })).toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Save an app to continue" })).toBeDisabled();
-  });
-
-  it("shows a saved own app by its masked client ID only, and blocks removal while in use", () => {
-    const data = { ...EMPTY, setup: { ...EMPTY.setup, ownApps: { gmail: { clientIdHint: "…abc123", updatedAt: "2026-10-24T08:00:00.000Z", inUse: 1 }, zoho_inventory: null } } };
-    render(<IntegrationsView data={data} />);
-    fireEvent.click(within(screen.getByRole("list", { name: "Providers" })).getAllByRole("button", { name: "Connect" })[0]!);
-    const dialog = screen.getByRole("dialog", { name: "Connect Gmail" });
-    expect(within(dialog).getByText("Your app …abc123")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Manage your app" }));
-    expect(within(dialog).getByRole("button", { name: "Remove app" })).toBeDisabled();
-    expect(within(dialog).getByText("In use by 1 connection(s)")).toBeInTheDocument();
-  });
-
-  it("shows a connected source with a recorded status, never a health claim", () => {
+  it("shows a connected source with a recorded status, never a health claim or credential origin", () => {
     render(<IntegrationsView data={{ ...EMPTY, connections: [GMAIL], notice: { kind: "connected", code: GMAIL.id } }} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Run a first sync");
+    expect(screen.getByRole("status")).toHaveTextContent("checked automatically");
     const sources = screen.getByRole("list", { name: "Connected sources" });
     expect(within(sources).getByText("buyer@example.com")).toBeInTheDocument();
-    expect(within(sources).getByRole("button", { name: /Sync now/ })).toBeInTheDocument();
+    expect(within(sources).queryByRole("button", { name: /Check now|Sync/ })).toBeNull();
+    expect(within(sources).queryByText(/Checks automatically|Last checked/)).toBeNull();
+    expect(within(sources).getByRole("button", { name: /Details/ })).toBeInTheDocument();
+    expect(within(sources).queryByText("Own app")).toBeNull();
+    expect(screen.getByText("1 connected")).toBeInTheDocument();
     expect(screen.queryByText(/healthy/i)).toBeNull();
   });
 
   it("hides management controls from non-managers and says why", () => {
     render(<IntegrationsView data={{ ...EMPTY, canManage: false, connections: [GMAIL] }} />);
-    expect(screen.queryByRole("button", { name: /Sync now/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Disconnect/ })).toBeNull();
     expect(screen.getAllByText(/Managers only|Only a manager/).length).toBeGreaterThan(0);
   });
 
@@ -122,10 +105,18 @@ describe("IntegrationsView", () => {
 
 describe("connectBlocker", () => {
   const gmail = PROVIDERS.find((p) => p.id === "gmail")!;
-  const setup = { encryption: true, platform: { gmail: false, zoho_inventory: false }, ownApps: { gmail: null, zoho_inventory: null } };
-  it("names the missing server configuration, but not a missing OAuth app", () => {
+  const setup = { encryption: true, platform: { gmail: true, zoho_inventory: false }, ownApps: { gmail: null, zoho_inventory: null } };
+  it("names the missing server configuration and the manager requirement", () => {
     expect(connectBlocker(gmail, { canManage: true, setup: { ...setup, encryption: false } })).toMatch(/INTEGRATIONS_ENCRYPTION_KEY/);
     expect(connectBlocker(gmail, { canManage: true, setup })).toBeNull();
     expect(connectBlocker(gmail, { canManage: false, setup })).toBe("Managers only");
+    expect(connectBlocker(gmail, { canManage: true, setup: { ...setup, platform: { gmail: false, zoho_inventory: false } } })).toBe(
+      "Server needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET",
+    );
+  });
+
+  it("still allows a previously saved organization app", () => {
+    const ownApps = { gmail: { clientIdHint: "…abc123", updatedAt: "2026-10-24T08:00:00.000Z", inUse: 1 }, zoho_inventory: null };
+    expect(connectBlocker(gmail, { canManage: true, setup: { ...setup, platform: { gmail: false, zoho_inventory: false }, ownApps } })).toBeNull();
   });
 });

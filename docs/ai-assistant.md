@@ -1,21 +1,42 @@
 # Ask AI assistant
 
-Members ask questions about their organization's investigations, signals and business records. An OpenAI model
-answers by calling a fixed set of read-only lookup tools on the server. The prose is model-written and labelled
-"AI-written". Every figure in a chart or table comes from a tool dataset, not from model text.
+Members ask questions about their organization's investigations, signals and business records. The model chosen by
+`AI_PROVIDER` (OpenAI, or a local Ollama model) answers by calling a fixed set of read-only lookup tools on the server. Every figure in a chart or table comes from a
+tool dataset, not from model text. Chat answers end with the cited records as links so members can check them by
+hand; the stored history card (Audit) also shows the model, duration and tools used.
+
+Asking goes through `POST /api/assistant/ask` (session cookie, same-origin check, per-user rate limit, 8 KB body
+cap). The response is newline-delimited JSON: one `{"type":"step","tool":…}` line as each allowlisted tool starts,
+then exactly one `done` (stored answer) or `failed` line. The answer is validated as a whole before it is sent; the
+word-by-word reveal in the chat is presentation only (instant with reduced motion).
 
 Decision record: `docs/adr/0007-openai-assistant.md`.
 
-Code: `src/lib/ai/chat.ts` (chat-with-tools interface), `src/lib/ai/openai.ts` (adapter),
+Code: `src/lib/ai/chat.ts` (chat-with-tools interface), `src/lib/ai/openai.ts` and `src/lib/ai/ollama-chat.ts` (adapters),
+`src/lib/ai/config.ts` (`createChatModel`, the switch),
 `src/lib/assistant/` (tools, engine, service, contracts), `src/lib/store/*assistant*` (storage),
-`src/app/(workspace)/assistant/` (page and server action), `src/components/assistant/` (UI).
+`src/app/(workspace)/assistant/` (page), `src/app/api/assistant/ask/route.ts` (streaming ask endpoint),
+`src/components/assistant/` (UI).
 
-## When anything is sent to OpenAI
+## Choosing the model
+
+| `AI_PROVIDER` | Ask AI model | Where data goes |
+| --- | --- | --- |
+| `openai` | `OpenAiChatModel` with `OPENAI_MODEL` | OpenAI (remote) |
+| `ollama` | `OllamaChatModel` with `OLLAMA_MODEL` at the loopback `OLLAMA_BASE_URL` | stays on this machine |
+| `none`, `mock` | none: "AI isn't configured on this server" | nowhere |
+
+OpenAI credentials alone do not turn on Ask AI: `AI_PROVIDER` must be `openai`. There is no fallback between the
+two. Small local models call tools less reliably than hosted ones. When a local model answers in prose while tools
+are offered, the adapter asks once more with the answer schema enforced; the answer is then validated exactly like
+an OpenAI answer. Per-call timeout is `OPENAI_TIMEOUT_MS` for OpenAI and `AI_TIMEOUT_MS` for Ollama.
+
+## When anything is sent to the model
 
 Both conditions must hold. Each is checked on the server before any model call:
 
-1. **Server configuration:** `OPENAI_API_KEY` and `OPENAI_MODEL` are both set (env validation rejects one
-   without the other). Without them the page says "AI isn't configured on this server".
+1. **Server configuration:** `AI_PROVIDER` is `openai` (with `OPENAI_API_KEY` and `OPENAI_MODEL`) or `ollama`
+   (with `OLLAMA_MODEL`). Otherwise the page says "AI isn't configured on this server".
 2. **Organization opt-in:** a manager turned AI on in Settings → Organization (`organization_ai_settings`,
    migration 0011). It is off by default. The server action re-checks the manager role. Turning it on or
    off records `ai.enabled` / `ai.disabled` with the acting member, shown in Audit.
@@ -24,8 +45,8 @@ When both hold, the following is sent: the system prompt, the member's question,
 tools return (at most 25 rows per lookup, text capped at 160 characters). Keys, other organizations' data
 and full source messages are never sent.
 
-There is no fallback provider. Ask AI does not change signal extraction, which still uses `AI_PROVIDER`
-(`none`, `mock` or local `ollama`) and never uses OpenAI.
+The same organization opt-in also gates OpenAI for signal extraction and information-request wording, so with
+`AI_PROVIDER=openai` nothing from an organization reaches OpenAI until a manager turns AI on.
 
 ## Tools (read-only allowlist)
 
@@ -85,17 +106,22 @@ contain the question text or tool rows.
 ## Setup
 
 ```bash
-npm run db:migrate          # applies 0011_ai_assistant
-# .env.local (server only; never prefix with NEXT_PUBLIC_)
+npm run db:migrate          # applies 0011_ai_assistant and 0012_openai_extraction_provider
+# .env.local (server only; never prefix with NEXT_PUBLIC_). Pick ONE:
+AI_PROVIDER=openai
 OPENAI_API_KEY=...
 OPENAI_MODEL=...            # a chat-completions model that supports tools and JSON-schema output
 # OPENAI_TIMEOUT_MS=30000
+# --- or, local ---
+# AI_PROVIDER=ollama
+# OLLAMA_MODEL=qwen2.5:7b   # a local model with tool calling; larger models answer more reliably
 ```
 
 Restart the server, then a manager opens Settings → Organization → Ask AI → Turn on AI.
 
 ## Not verified
 
+- The Ollama chat adapter is tested against a fake `fetch` only; no local model was run.
 - No call to the real OpenAI API was made while building this. The adapter is tested against a fake
   `fetch`, and the browser review ran with a placeholder key, which OpenAI rejected as expected (shown as
   "provider unavailable"). Answer quality with a real model has not been measured.

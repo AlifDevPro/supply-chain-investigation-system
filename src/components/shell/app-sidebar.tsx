@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import {
   Sidebar,
   SidebarContent,
@@ -12,26 +13,26 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
 import { LogoMark } from "./logo";
-import { NAV_GROUPS, isActivePath, type NavItem } from "./nav-config";
+import { NAV_GROUPS, isActivePath, type NavGroup, type NavItem } from "./nav-config";
 import type { ShellIdentity } from "./app-shell";
-
-function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  const letters = parts.length > 1 ? `${parts[0]![0]}${parts[parts.length - 1]![0]}` : (parts[0] ?? "?").slice(0, 2);
-  return letters.toUpperCase();
-}
+import { useNotifications } from "./notifications";
+import { AccountMenu } from "./account-menu";
 
 /** Collapses to the icon rail between 1024px and 1279px, once, on load. The user can re-expand. */
 function AutoCollapseOnMidWidth() {
   const { setOpen, isMobile } = useSidebar();
+  const done = useRef(false);
   useEffect(() => {
-    if (isMobile) return;
+    if (isMobile || done.current) return;
+    done.current = true;
     const w = window.innerWidth;
     if (w >= 768 && w < 1280) setOpen(false);
   }, [isMobile, setOpen]);
@@ -40,6 +41,7 @@ function AutoCollapseOnMidWidth() {
 
 function NavRow({ item, pathname }: { item: NavItem; pathname: string }) {
   const { Icon } = item;
+  const notifications = useNotifications();
   if (!item.href) {
     // Planned route: focusable, announced as disabled, no navigation.
     return (
@@ -61,20 +63,54 @@ function NavRow({ item, pathname }: { item: NavItem; pathname: string }) {
     );
   }
   const active = isActivePath(pathname, item.href);
+  const badge = item.href === "/review" ? (notifications?.openQuestions ?? 0) : 0;
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         asChild
         isActive={active}
         tooltip={item.label}
-        className="h-9 rounded-xl text-sidebar-foreground/80 hover:bg-card/60 data-[active=true]:bg-card data-[active=true]:font-semibold data-[active=true]:text-foreground data-[active=true]:shadow-float data-[active=true]:[&>svg]:text-primary"
+        className="h-8 rounded-lg text-sidebar-foreground/85 hover:bg-sidebar-accent/70 data-[active=true]:bg-sidebar-accent data-[active=true]:font-medium data-[active=true]:text-foreground [&>svg]:text-muted-foreground data-[active=true]:[&>svg]:text-foreground"
       >
         <Link href={item.href} aria-current={active ? "page" : undefined}>
           <Icon aria-hidden="true" />
           <span>{item.label}</span>
         </Link>
       </SidebarMenuButton>
+      {badge > 0 ? (
+        <SidebarMenuBadge className="rounded-full bg-primary px-1.5 text-primary-foreground peer-hover/menu-button:text-primary-foreground peer-data-[active=true]/menu-button:text-primary-foreground">
+          <span className="num">{badge > 99 ? "99+" : badge}</span>
+          <span className="sr-only"> questions waiting</span>
+        </SidebarMenuBadge>
+      ) : null}
     </SidebarMenuItem>
+  );
+}
+
+/** A titled nav section that folds like the OpenAI platform sidebar. Always open in the icon rail. */
+function NavSection({ group, pathname }: { group: NavGroup; pathname: string }) {
+  const [open, setOpen] = useState(true);
+  const { state, isMobile } = useSidebar();
+  const showItems = open || (state === "collapsed" && !isMobile);
+  const listId = `nav-${group.label.toLowerCase()}`;
+  return (
+    <SidebarGroup className="px-2 py-1">
+      <SidebarGroupLabel asChild className="h-7 text-dense font-medium text-text-tertiary">
+        <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)} className="w-full gap-1 hover:text-foreground">
+          {group.label}
+          <ChevronDown aria-hidden="true" className={`size-3.5 transition-transform ${open ? "" : "-rotate-90"}`} />
+        </button>
+      </SidebarGroupLabel>
+      {showItems ? (
+        <SidebarGroupContent id={listId}>
+          <SidebarMenu className="gap-0.5">
+            {group.items.map((item) => (
+              <NavRow key={item.label} item={item} pathname={pathname} />
+            ))}
+          </SidebarMenu>
+        </SidebarGroupContent>
+      ) : null}
+    </SidebarGroup>
   );
 }
 
@@ -83,67 +119,30 @@ export function AppSidebar({ identity }: { identity: ShellIdentity }) {
   return (
     <Sidebar collapsible="icon" aria-label="Primary">
       <AutoCollapseOnMidWidth />
-      <SidebarHeader className="gap-3 p-3">
-        <Link
-          href="/overview"
-          className="flex items-center gap-2.5 rounded-md outline-offset-2 group-data-[collapsible=icon]:justify-center"
-          aria-label="Supply Chain Investigation, Overview"
-        >
-          <LogoMark />
-          <span className="text-sm leading-tight font-semibold text-sidebar-foreground group-data-[collapsible=icon]:hidden">
-            Supply Chain
-            <br />
-            Investigation
-          </span>
-        </Link>
-        <div className="flex items-center gap-2.5 rounded-xl border bg-card px-2.5 py-2 text-xs group-data-[collapsible=icon]:hidden">
-          <span
-            aria-hidden="true"
-            className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-[0.6875rem] font-semibold text-primary-foreground"
+      <SidebarHeader className="px-3 pt-3 pb-1">
+        <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
+          <Link
+            href="/overview"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-1.5 py-1.5 outline-offset-2 hover:bg-sidebar-accent/70 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+            aria-label={`${identity.organizationName}, Overview`}
           >
-            {initials(identity.organizationName)}
-          </span>
-          <div className="min-w-0">
-            <div className="truncate font-medium text-foreground" title={identity.organizationName}>
+            <LogoMark className="size-5" />
+            <span className="truncate text-sm font-semibold text-sidebar-foreground group-data-[collapsible=icon]:hidden" title={identity.organizationName}>
               {identity.organizationName}
-            </div>
-            <div className="truncate text-muted-foreground">Organization workspace</div>
-          </div>
+            </span>
+          </Link>
+          <SidebarTrigger className="size-8 text-muted-foreground hover:text-foreground" aria-label="Toggle navigation" />
         </div>
       </SidebarHeader>
 
-      <SidebarContent className="py-2">
+      <SidebarContent className="py-1">
         {NAV_GROUPS.map((group) => (
-          <SidebarGroup key={group.label} className="px-2 py-1">
-            <SidebarGroupLabel className="h-6 text-xs font-medium tracking-wide text-text-tertiary uppercase">
-              {group.label}
-            </SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {group.items.map((item) => (
-                  <NavRow key={item.label} item={item} pathname={pathname} />
-                ))}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+          <NavSection key={group.label} group={group} pathname={pathname} />
         ))}
       </SidebarContent>
 
-      <SidebarFooter className="p-3">
-        <div className="flex items-center gap-2 group-data-[collapsible=icon]:justify-center">
-          <span
-            aria-hidden="true"
-            className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
-          >
-            {initials(identity.displayName)}
-          </span>
-          <div className="min-w-0 text-xs group-data-[collapsible=icon]:hidden">
-            <div className="truncate font-medium text-foreground">{identity.displayName}</div>
-            <div className="truncate text-muted-foreground">
-              {identity.roleLabel} · {identity.email}
-            </div>
-          </div>
-        </div>
+      <SidebarFooter className="border-t border-sidebar-border p-2">
+        <AccountMenu identity={identity} />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>

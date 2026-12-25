@@ -1,9 +1,10 @@
 import type { AiQueryRow, AiSettingsRow } from "./assistant-types";
 import type { ConnectionRow } from "./connection-types";
+import type { InformationRequestRow } from "./information-types";
 import type { ApiKeyRow, InvitationRow, Organization, OrgOAuthClientRow } from "./organization-types";
 import { randomUUID } from "node:crypto";
 import type { EvidenceItem } from "@/lib/domain";
-import type { InvestigationEvent } from "@/lib/domain/events";
+import type { InvestigationEvent, Stage } from "@/lib/domain/events";
 import type { SignalRef } from "@/lib/ingestion/dedupe";
 import {
   clampLimit,
@@ -84,6 +85,7 @@ export class MemoryDb {
   oauthClients: OrgOAuthClientRow[] = [];
   aiSettings = new Map<string, AiSettingsRow>();
   aiQueries: AiQueryRow[] = [];
+  informationRequests: InformationRequestRow[] = [];
   signalCounter = 9000;
   caseCounter = 3000;
   eventSequence = 0;
@@ -229,14 +231,35 @@ export class InMemorySignalRepository implements SignalRepository {
     return found ? this.db.withCaseId(found) : null;
   }
 
-  async listEvents(tenantId: string, options: ListOptions & { correlationId?: string }): Promise<InvestigationEvent[]> {
+  async listEvents(tenantId: string, options: ListOptions & { correlationId?: string; stage?: Stage }): Promise<InvestigationEvent[]> {
     return this.db.events
-      .filter((e) => e.tenantId === tenantId && (!options.correlationId || e.correlationId === options.correlationId))
+      .filter(
+        (e) =>
+          e.tenantId === tenantId &&
+          (!options.correlationId || e.correlationId === options.correlationId) &&
+          (!options.stage || e.stage === options.stage),
+      )
       .sort((a, b) =>
         a.occurredAt < b.occurredAt ? 1 : a.occurredAt > b.occurredAt ? -1 : b.sequence - a.sequence,
       )
       .slice(0, clampLimit(options.limit))
       .map((e) => structuredClone(e));
+  }
+
+  async latestEventSequence(tenantId: string): Promise<number> {
+    let latest = 0;
+    for (const event of this.db.events) {
+      if (event.tenantId === tenantId && event.sequence > latest) latest = event.sequence;
+    }
+    return latest;
+  }
+
+  async listEventsAfterSequence(tenantId: string, afterSequence: number, limit: number): Promise<InvestigationEvent[]> {
+    return this.db.events
+      .filter((event) => event.tenantId === tenantId && event.sequence > afterSequence)
+      .sort((a, b) => a.sequence - b.sequence)
+      .slice(0, clampLimit(limit))
+      .map((event) => structuredClone(event));
   }
 
   async close(): Promise<void> {}

@@ -61,6 +61,7 @@ function scripted(steps: Step[]) {
     provider: "openai",
     model: "test-model",
     label: "test",
+    remote: true,
     turn: vi.fn(async (req: ChatTurnRequest) => {
       requests.push(structuredClone({ ...req, signal: undefined }) as unknown as ChatTurnRequest);
       const step = steps.shift();
@@ -108,6 +109,26 @@ describe("runAssistant", () => {
     expect(r.chart).toEqual({ type: "bar", datasetId: "d1", x: "materialId", y: "quantity" });
     expect(r.tableId).toBe("d1");
     expect(r.followUps).toEqual(["Which shipments cover PO-1?"]);
+  });
+
+  it("reports each allowlisted tool as it starts, never a model-invented name, and a throwing listener changes nothing", async () => {
+    const { model } = scripted([
+      call("get_purchase_order", { purchaseOrderId: "PO-1" }),
+      call("run_sql", { q: "select 1" }, "c2"),
+      final({ answer: "PO-1 has two lines.", citations: ["PO-1"] }),
+    ]);
+    const started: string[] = [];
+    const outcome = await runAssistant({
+      question: "What is on PO-1?",
+      model,
+      deps: deps(),
+      onToolStart: (tool) => {
+        started.push(tool);
+        throw new Error("listener failure");
+      },
+    });
+    expect(started).toEqual(["get_purchase_order"]);
+    expect(outcome.status).toBe("answered");
   });
 
   it("rejects the whole answer when it cites a record no tool returned", async () => {

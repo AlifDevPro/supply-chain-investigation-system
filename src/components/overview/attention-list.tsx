@@ -31,13 +31,13 @@ export function AttentionList({ items }: { items: AttentionItem[] }) {
           <SeverityIndicator severity={c.severity} />
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="font-mono text-xs font-medium text-muted-foreground">{c.id}</span>
               <Link
                 href={`/investigations/${c.id}`}
-                className="font-mono text-xs font-medium text-primary underline-offset-2 hover:underline"
+                className="text-sm font-medium text-foreground underline-offset-2 hover:text-primary hover:underline"
               >
-                {c.id}
+                {c.title}
               </Link>
-              <span className="text-sm font-medium text-foreground">{c.title}</span>
             </div>
             <p className="text-dense text-muted-foreground">
               <span className="font-medium text-foreground">Why: </span>

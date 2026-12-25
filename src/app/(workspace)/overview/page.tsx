@@ -11,7 +11,6 @@ import { LifecycleFlow } from "@/components/overview/lifecycle-flow";
 import { RecentEvents } from "@/components/overview/recent-events";
 import { RecentSignals } from "@/components/overview/recent-signals";
 import { StageDistribution } from "@/components/overview/stage-distribution";
-import { FreshnessIndicator } from "@/components/provenance/freshness-indicator";
 import { DataErrorView } from "@/components/states/data-error-view";
 import { ConnectSourcesEmpty } from "@/components/states/connect-sources-empty";
 import { StaleDataBanner } from "@/components/states/state-views";
@@ -52,11 +51,10 @@ function definitions(casesSource: string): Record<"active" | "review" | "orders"
 export default async function OverviewPage() {
   const [result, canManage] = await Promise.all([settle(getOverviewData()), viewerCanManage()]);
 
-  const header = (fresh?: { asOf: string; source: string; stale: boolean }) => (
+  const header = () => (
     <PageHeader
       title="Overview"
       description="What needs a decision now, what is still unverified, and what is moving through the pipeline."
-      actions={fresh ? <FreshnessIndicator asOf={fresh.asOf} source={fresh.source} stale={fresh.stale} /> : null}
     />
   );
 
@@ -73,8 +71,8 @@ export default async function OverviewPage() {
   const DEFS = definitions(sources.cases);
 
   return (
-    <div className="space-y-6">
-      {header(freshness)}
+    <div className="type-comfortable space-y-6">
+      {header()}
       {freshness.stale ? <StaleDataBanner>{freshness.note}</StaleDataBanner> : null}
 
       {cases.length === 0 ? (
@@ -87,7 +85,7 @@ export default async function OverviewPage() {
         )
       ) : (
         <>
-          <LifecycleFlow rows={distribution} source={sources.cases} />
+          <LifecycleFlow rows={distribution} />
 
           <section aria-labelledby="attention-title" className="space-y-3">
             <div className="flex items-baseline justify-between gap-2">
@@ -100,10 +98,11 @@ export default async function OverviewPage() {
             <AttentionList items={attention} />
           </section>
 
-          <section aria-label="Key metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <section aria-label="Key metrics" className="grid gap-px overflow-hidden rounded-xl bg-border shadow-float sm:grid-cols-2 xl:grid-cols-4 [&>*]:rounded-none [&>*]:shadow-none">
             <MetricCard
               label="Active investigations"
               icon={<FolderSearch strokeWidth={2.25} />}
+              hue="blue"
               value={metrics.activeInvestigations}
               qualifier="Open cases, any lifecycle state"
               definition={DEFS.active}
@@ -112,15 +111,16 @@ export default async function OverviewPage() {
             <MetricCard
               label="Awaiting review"
               icon={<ClipboardCheck strokeWidth={2.25} />}
+              hue="amber"
               value={metrics.awaitingReview}
               qualifier="Need a human decision"
               definition={DEFS.review}
               asOf={casesAsOf}
-              tone={metrics.awaitingReview > 0 ? "attention" : "default"}
             />
             <MetricCard
               label="Orders potentially at risk"
               icon={<TriangleAlert strokeWidth={2.25} />}
+              hue="rose"
               split={metrics.ordersAtRisk}
               value={metrics.ordersAtRisk.total}
               qualifier={`${metrics.ordersAtRisk.verified} verified · ${metrics.ordersAtRisk.provisional} provisional`}
@@ -130,6 +130,7 @@ export default async function OverviewPage() {
             <MetricCard
               label="Material shortages under investigation"
               icon={<PackageX strokeWidth={2.25} />}
+              hue="orange"
               split={metrics.shortages}
               value={metrics.shortages.total}
               qualifier={`${metrics.shortages.verified} verified · ${metrics.shortages.provisional} provisional`}

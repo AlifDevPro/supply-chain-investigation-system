@@ -38,7 +38,7 @@ function StateFrame({
     <div
       role={role}
       className={cn(
-        "relative flex flex-col items-start gap-4 overflow-hidden rounded-2xl bg-linear-to-br from-card to-background px-5 py-5 shadow-float sm:flex-row sm:items-center",
+        "relative flex flex-col items-start gap-4 overflow-hidden rounded-xl bg-card px-5 py-5 shadow-float sm:flex-row sm:items-center",
         className,
       )}
     >

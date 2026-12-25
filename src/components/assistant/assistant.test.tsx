@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { AssistantQueryView } from "@/lib/assistant/types";
 import type { AiStatus } from "@/lib/assistant/types";
@@ -7,7 +7,18 @@ import { AnswerCard } from "./answer-card";
 import { AnswerChart } from "./answer-chart";
 import { AssistantWorkspace } from "./assistant-workspace";
 
-vi.mock("@/app/(workspace)/assistant/actions", () => ({ askAction: vi.fn(async () => ({ status: "idle" })) }));
+const refresh = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push: vi.fn() }) }));
+
+function ndjson(lines: object[]): Response {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const line of lines) controller.enqueue(new TextEncoder().encode(`${JSON.stringify(line)}\n`));
+      controller.close();
+    },
+  });
+  return new Response(body, { status: 200, headers: { "Content-Type": "application/x-ndjson" } });
+}
 
 const VIEW: AssistantQueryView = {
   id: "AIQ-000000000001",
@@ -51,7 +62,7 @@ const VIEW: AssistantQueryView = {
   createdAt: "2026-10-24T08:00:00.000Z",
 };
 
-const READY: AiStatus = { configured: true, model: "gpt-test", enabled: true, updatedBy: "Ana", updatedAt: "2026-10-20T08:00:00.000Z" };
+const READY: AiStatus = { configured: true, provider: "openai", remote: true, model: "gpt-test", enabled: true, updatedBy: "Ana", updatedAt: "2026-10-20T08:00:00.000Z" };
 
 describe("AnswerCard", () => {
   it("labels AI prose, shows record figures, links sources and writes missing values out", async () => {
@@ -108,6 +119,65 @@ describe("AssistantWorkspace", () => {
     expect(screen.getByRole("textbox", { name: "Question" })).toBeDisabled();
     expect(screen.getByRole("link", { name: /Open AI settings/ })).toHaveAttribute("href", "/settings?tab=organization");
     expect(screen.queryByRole("list", { name: "Suggested questions" })).toBeNull();
+  });
+
+  it("shows an earlier question as a chat turn when picked from history, and New chat clears it", () => {
+    render(<AssistantWorkspace status={READY} canManage={false} history={[VIEW]} initialQuestion={null} />);
+    expect(screen.getByRole("heading", { name: "What can I help with?" })).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("complementary", { name: "Chat history" })).getByRole("button", { name: /How many cases by severity/ }));
+    const conversation = screen.getByRole("list", { name: "Conversation" });
+    expect(within(conversation).getByText("Most open cases are high severity.")).toBeInTheDocument();
+    expect(within(conversation).getByRole("link", { name: /INV-1/ })).toHaveAttribute("href", "/investigations/INV-1");
+    expect(within(conversation).queryByText("AI-written")).toBeNull();
+    expect(within(conversation).queryByText("gpt-test")).toBeNull();
+    expect(within(conversation).queryByText(/Looked up/)).toBeNull();
+    expect(within(conversation).getByRole("button", { name: "Copy answer" })).toBeInTheDocument();
+    expect(within(conversation).getByRole("button", { name: /Which high cases need review/ })).toHaveAttribute("type", "button");
+    expect(screen.queryByText(/OpenAI/)).toBeNull();
+    fireEvent.click(screen.getAllByRole("button", { name: "New chat" })[0]!);
+    expect(screen.queryByRole("list", { name: "Conversation" })).toBeNull();
+  });
+
+  it("shows the question at once, streams real lookup steps, then the answer with source links", async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const fetchMock = vi.fn(async () => {
+      const body = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          const enc = new TextEncoder();
+          controller.enqueue(enc.encode(`${JSON.stringify({ type: "step", tool: "investigations_by_severity" })}\n`));
+          await gate;
+          controller.enqueue(enc.encode(`${JSON.stringify({ type: "done", view: VIEW })}\n`));
+          controller.close();
+        },
+      });
+      return new Response(body, { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AssistantWorkspace status={READY} canManage={false} history={[]} initialQuestion={null} />);
+    fireEvent.change(screen.getByRole("textbox", { name: "Question" }), { target: { value: "How many cases by severity?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    const conversation = await screen.findByRole("list", { name: "Conversation" });
+    expect(within(conversation).getByText("How many cases by severity?")).toBeInTheDocument();
+    expect(await screen.findByText("Checking cases by severity…")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("");
+    expect(fetchMock).toHaveBeenCalledWith("/api/assistant/ask", expect.objectContaining({ method: "POST", body: JSON.stringify({ question: "How many cases by severity?" }) }));
+
+    finish();
+    expect(await screen.findByRole("link", { name: /INV-1/ }, { timeout: 3000 })).toHaveAttribute("href", "/investigations/INV-1");
+    expect(screen.getByText("Most open cases are high severity.")).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("puts the question back and says why when the server refuses", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ndjson([{ type: "failed", failure: "rate_limited" }])));
+    render(<AssistantWorkspace status={READY} canManage={false} history={[]} initialQuestion={null} />);
+    fireEvent.click(screen.getByRole("button", { name: /Which cases are waiting for review/ }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Question" })).toHaveValue("Which cases are waiting for review?");
+    vi.unstubAllGlobals();
   });
 
   it("says when the server has no AI configuration, without a settings link for members", () => {

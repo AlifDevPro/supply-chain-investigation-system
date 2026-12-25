@@ -24,6 +24,7 @@ export const CONNECT_NOTICE_CODES = [
   "scope_denied",
   "exchange_failed",
   "identity_failed",
+  "no_organization",
 ] as const;
 
 const RUNS_PER_CONNECTION = 8;
@@ -132,6 +133,7 @@ export async function getIntegrationsData(search: Record<string, string | string
     },
     // Disconnected rows stay in the store for history; the page shows current connections only.
     connections: connections.filter((c) => c.status !== "revoked").map((c) => toConnectionView(c, names, runs)),
+    autoSyncSeconds: env.CONNECTOR_SYNC_INTERVAL_SECONDS,
     ingest: {
       activeKeys: activeKeys("ingest"),
       bySystem: [...bySystem].map(([system, v]) => ({ system, ...v })).sort((a, b) => b.count - a.count),

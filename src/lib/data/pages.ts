@@ -25,6 +25,9 @@ import { currentMember } from "@/lib/runtime";
 import { TRIAGE_VERSION } from "@/lib/ingestion/triage";
 import { RULE_VERSIONS } from "@/lib/investigation/investigate";
 import type { StoreInspection } from "@/lib/store/catalog-types";
+import type { InformationRequestRow } from "@/lib/store/information-types";
+import type { InformationRequestView } from "@/lib/information/view";
+import { informationRequestViews } from "./information";
 import type { Freshness } from "./index";
 import { getAiStatus, type AiStatus } from "./assistant";
 import { openStore, persistedFreshness, readFailed, readPersisted, readPersistedCases, viewerCanManage } from "./index";
@@ -72,24 +75,41 @@ async function browse() {
   }
 }
 
-export type ReviewQueueData = { freshness: Freshness; items: ReviewQueueItem[]; persisted: boolean };
+export type ReviewQueueData = {
+  freshness: Freshness;
+  items: ReviewQueueItem[];
+  /** Open questions for the team, newest first. */
+  requests: InformationRequestView[];
+  persisted: boolean;
+};
 
 export async function getReviewQueueData(): Promise<ReviewQueueData> {
   const data = await browse();
   let closed = new Set<string>();
+  let open: InformationRequestRow[] = [];
   try {
-    closed = new Set(await data.rt.governance.closedSignalIds(data.rt.tenantId));
+    [closed, open] = await Promise.all([
+      data.rt.governance.closedSignalIds(data.rt.tenantId).then((ids) => new Set(ids)),
+      data.rt.informationRequests.list(data.rt.tenantId, { status: "open", limit: 50 }),
+    ]);
   } catch (error) {
     readFailed(error);
   }
+  const requests = await informationRequestViews(data.rt, open, {
+    signals: data.signals,
+    caseTitles: new Map(data.cases.map((c) => [c.id, c.title])),
+  });
+  // A held signal with an open question is shown once, as the question: answering it also opens the investigation.
+  const asked = new Set(open.flatMap((r) => (r.signalId && !r.caseId ? [r.signalId] : [])));
   return {
     freshness: data.freshness,
-    items: buildReviewQueue(data.signals, data.cases, data.freshness.asOf, closed),
+    items: buildReviewQueue(data.signals.filter((s) => !asked.has(s.id)), data.cases, data.freshness.asOf, closed),
+    requests,
     persisted: true,
   };
 }
 
-export type EvidenceExplorerData = { freshness: Freshness; evidence: EvidenceItem[]; query: string | null };
+export type EvidenceExplorerData = { freshness: Freshness; evidence: EvidenceItem[]; query: string | null; caseTitles: Record<string, string> };
 
 export function parseEvidenceQuery(search: Record<string, string | string[] | undefined> = {}): string | null {
   const raw = Array.isArray(search.q) ? search.q[0] : search.q;
@@ -102,8 +122,9 @@ export async function getEvidenceExplorerData(search: Record<string, string | st
   const filter = (rows: EvidenceItem[]) => (query ? rows.filter((e) => evidenceMatchesQuery(e, query)) : rows);
   const rt = await openStore();
   try {
-    const evidence = filter(await rt.investigations.listEvidence(rt.tenantId, { limit: 200 }));
-    return { freshness: persistedFreshness(rt.mode), evidence, query };
+    const [rows, cases] = await Promise.all([rt.investigations.listEvidence(rt.tenantId, { limit: 200 }), rt.investigations.listCases(rt.tenantId, { limit: 200 })]);
+    const caseTitles = Object.fromEntries(cases.map((c) => [c.case.id, c.case.title]));
+    return { freshness: persistedFreshness(rt.mode), evidence: filter(rows), query, caseTitles };
   } catch (error) {
     readFailed(error);
   }

@@ -2,7 +2,7 @@
  * Replaceable model provider boundary (AGENTS.md 8.2). The domain layer only sees this interface; provider
  * specifics stay in the adapters. Output is untrusted text: callers must validate it.
  */
-export type ProviderKind = "mock" | "ollama";
+export type ProviderKind = "mock" | "ollama" | "openai";
 
 export interface GenerateJsonRequest {
   /** Task and prompt version, e.g. `signal-extraction.v1`. The mock provider dispatches on it. */
@@ -25,6 +25,8 @@ export interface AiProvider {
   readonly model: string;
   /** Human-readable label for the UI, e.g. "mock provider (deterministic, not a model)". */
   readonly label: string;
+  /** True when requests leave this machine. Remote providers need the organization's AI opt-in before any call. */
+  readonly remote: boolean;
   generateJson(request: GenerateJsonRequest): Promise<GenerateJsonResponse>;
 }
 

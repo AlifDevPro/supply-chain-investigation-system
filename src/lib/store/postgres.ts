@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SqlClient, SqlQueryable, SqlRow } from "@/lib/db/sql";
-import { investigationEventSchema, type InvestigationEvent } from "@/lib/domain/events";
+import { investigationEventSchema, type InvestigationEvent, type Stage } from "@/lib/domain/events";
 import {
   signalRecordSchema,
   triageReasonCodeSchema,
@@ -271,17 +271,34 @@ export class PostgresSignalRepository implements SignalRepository {
     };
   }
 
-  async listEvents(tenantId: string, options: ListOptions & { correlationId?: string }): Promise<InvestigationEvent[]> {
+  async listEvents(tenantId: string, options: ListOptions & { correlationId?: string; stage?: Stage }): Promise<InvestigationEvent[]> {
     const params: unknown[] = [tenantId];
     let where = "tenant_id = $1";
     if (options.correlationId) {
       params.push(options.correlationId);
       where += ` and correlation_id = $${params.length}`;
     }
+    if (options.stage) {
+      params.push(options.stage);
+      where += ` and stage = $${params.length}`;
+    }
     params.push(clampLimit(options.limit));
     const rows = await this.client.query(
       `select * from signal_events where ${where} order by occurred_at desc, sequence desc limit $${params.length}`,
       params,
+    );
+    return rows.map(rowToEvent);
+  }
+
+  async latestEventSequence(tenantId: string): Promise<number> {
+    const rows = await this.client.query(`select coalesce(max(sequence), 0) as sequence from signal_events where tenant_id = $1`, [tenantId]);
+    return Number(rows[0]?.sequence ?? 0);
+  }
+
+  async listEventsAfterSequence(tenantId: string, afterSequence: number, limit: number): Promise<InvestigationEvent[]> {
+    const rows = await this.client.query(
+      `select * from signal_events where tenant_id = $1 and sequence > $2 order by sequence asc limit $3`,
+      [tenantId, afterSequence, clampLimit(limit)],
     );
     return rows.map(rowToEvent);
   }

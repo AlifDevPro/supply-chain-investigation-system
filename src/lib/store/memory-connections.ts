@@ -89,8 +89,8 @@ export class InMemoryConnectionRepository implements ConnectionRepository {
 
   async listActiveForSync(limit: number): Promise<ConnectionRow[]> {
     return this.db.connections
-      .filter((c) => c.status === "active")
-      .sort((a, b) => (a.lastSyncAt ?? "").localeCompare(b.lastSyncAt ?? ""))
+      .filter((c) => c.status !== "revoked")
+      .sort((a, b) => (a.lastSyncAt ?? "").localeCompare(b.lastSyncAt ?? "") || a.id.localeCompare(b.id))
       .slice(0, Math.max(1, Math.min(limit, 500)))
       .map(clone);
   }

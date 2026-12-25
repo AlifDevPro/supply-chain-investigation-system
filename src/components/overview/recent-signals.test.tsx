@@ -36,7 +36,8 @@ describe("RecentSignals (Phase 2 handling)", () => {
   it("shows how each signal was handled as text: triaged, held, duplicate, revision and rejected", () => {
     render(<RecentSignals signals={signals} />);
     expect(screen.getByText("Held for review (2)")).toBeInTheDocument();
-    expect(screen.getAllByText("Held for review").length).toBe(2);
+    expect(screen.getAllByText("Held for review").length).toBe(1);
+    expect(screen.getByText("Relevant")).toBeInTheDocument();
     expect(screen.getByText("Duplicate")).toBeInTheDocument();
     expect(screen.getByText("of SIG-9001")).toBeInTheDocument();
     expect(screen.getByText("Revision")).toBeInTheDocument();
@@ -59,7 +60,7 @@ describe("RecentSignals (Phase 2 handling)", () => {
     expect(held).toHaveAttribute("aria-pressed", "true");
     const items = screen.getAllByRole("listitem");
     expect(items).toHaveLength(2);
-    expect(within(items[0]!).getByText("SIG-9002")).toBeInTheDocument();
+    expect(within(items[0]!).getByText("Possible schedule change")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "All (5)" }));
     expect(screen.getAllByRole("listitem")).toHaveLength(5);
   });

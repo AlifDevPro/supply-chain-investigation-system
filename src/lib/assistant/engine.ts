@@ -1,7 +1,15 @@
 import { z } from "zod";
 import type { ChatMessage, ChatModel, ChatUsage } from "@/lib/ai/chat";
 import { AiOutputError, AiTimeoutError, AiUnavailableError } from "@/lib/ai/provider";
-import { runAssistantTool, toolSpecs, ToolArgumentError, UnknownToolError, type AssistantToolDeps } from "./tools";
+import {
+  ASSISTANT_TOOL_NAMES,
+  runAssistantTool,
+  toolSpecs,
+  ToolArgumentError,
+  UnknownToolError,
+  type AssistantToolDeps,
+  type AssistantToolName,
+} from "./tools";
 import {
   assistantResultSchema,
   MAX_QUESTION_CHARS,
@@ -156,6 +164,8 @@ export async function runAssistant(input: {
   deps: AssistantToolDeps;
   limits?: AssistantLimits;
   clock?: () => number;
+  /** Called with a known tool name just before it runs. Must not throw. */
+  onToolStart?: (tool: AssistantToolName) => void;
 }): Promise<AssistantOutcome> {
   const limits = input.limits ?? DEFAULT_LIMITS;
   const clock = input.clock ?? Date.now;
@@ -205,6 +215,13 @@ export async function runAssistant(input: {
           continue;
         }
         toolCallsUsed++;
+        if (input.onToolStart && (ASSISTANT_TOOL_NAMES as readonly string[]).includes(call.name)) {
+          try {
+            input.onToolStart(call.name as AssistantToolName);
+          } catch {
+            // progress reporting never changes the answer
+          }
+        }
         try {
           const draft = await runAssistantTool(call.name, call.arguments, input.deps);
           const id = `d${datasets.length + 1}`;

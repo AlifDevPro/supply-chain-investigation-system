@@ -19,7 +19,7 @@ import type { ReferenceSet } from "@/lib/investigation/signals";
 import type { EventDraft, ListOptions } from "./types";
 
 export type CaseOrigin = "automatic" | "operator";
-export type LinkReason = "origin" | "related_reference" | "operator_opened";
+export type LinkReason = "origin" | "related_reference" | "operator_opened" | "information_answer";
 export type RunTrigger = RunSummary["trigger"];
 
 /** Current state of a case. History lives in runs and events, which are append-only. */

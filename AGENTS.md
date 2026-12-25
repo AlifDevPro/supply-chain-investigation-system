@@ -493,7 +493,7 @@ The product must feel like a professional enterprise operational intelligence pl
 
 The default theme must be light. Dark mode must be available as an alternative.
 
-Use a refined industrial/editorial aesthetic with warm neutral backgrounds, white surfaces, charcoal typography, subtle borders, and restrained muted olive or moss accents. The interface should feel like professional supply-chain operations software, not a generic AI dashboard.
+Follow the OpenAI API platform dashboard style (product-owner decision): white canvas and surfaces, neutral greys, near-black typography and primary buttons, hairline borders without drop shadows, and a violet accent reserved for AI affordances. The interface should feel like professional supply-chain operations software, not a generic AI dashboard.
 
 Avoid generic dark-navy and electric-blue AI styling, blue-purple gradients, neon glows, indiscriminate glassmorphism, decorative AI imagery, and unnecessary animations.
 

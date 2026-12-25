@@ -1,36 +1,43 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Cable, KeyRound, Webhook } from "lucide-react";
 import { fetchIntegrationActivity, type IntegrationActivitySnapshot } from "@/app/(workspace)/integrations/actions";
 import { Panel } from "@/components/common/panel";
-import { Chip } from "@/components/status/chip";
 import { formatDateTime } from "@/lib/format";
 import { providerById } from "@/lib/integrations/providers/registry";
 import { cn } from "@/lib/utils";
+import { describeActivity, type ActivityTone } from "./activity-text";
 import type { IntegrationsViewData } from "./types";
+import { useLiveUpdates } from "@/components/shell/live-updates";
 
 const POLL_MS = 10_000;
+const SHOWN = 20;
 
-const EVENT_TEXT: Record<string, string> = {
-  "connector.connected": "Source connected",
-  "connector.disconnected": "Source disconnected",
-  "connector.poll_started": "Sync started",
-  "connector.poll_completed": "Sync completed",
-  "connector.poll_failed": "Sync failed",
+const TONE_DOT: Record<ActivityTone, string> = {
+  good: "bg-primary",
+  wait: "bg-status-stale",
+  muted: "bg-muted-foreground/40",
+  bad: "bg-status-conflicted",
 };
 
-function sourceName(metadata: Record<string, string | number | boolean>): string | null {
-  const id = metadata.connector;
-  return typeof id === "string" ? (providerById(id)?.name ?? id) : typeof metadata.tool === "string" ? metadata.tool : null;
-}
+const TONE_LABEL: Record<ActivityTone, string> = {
+  good: "Done",
+  wait: "Waiting on your team",
+  muted: "No action",
+  bad: "Problem",
+};
 
-/** Persisted integration events, polled. Nothing here is animated progress. */
+/** Persisted integration events. The live socket refreshes this list; polling is only a disconnected fallback. */
 export function IntegrationActivity({ data }: { data: IntegrationsViewData }) {
+  const router = useRouter();
+  const live = useLiveUpdates();
   const [snapshot, setSnapshot] = useState<IntegrationActivitySnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  const newest = useRef<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -42,23 +49,36 @@ export function IntegrationActivity({ data }: { data: IntegrationsViewData }) {
         else {
           setError(null);
           setSnapshot(next);
+          const head = next.events[0]?.id ?? null;
+          // New recorded activity also changes the connection cards (last checked, status); refresh them.
+          if (newest.current !== null && head !== newest.current) router.refresh();
+          newest.current = head ?? "";
         }
       });
     tick();
-    const id = setInterval(tick, POLL_MS);
+    const id = live?.state === "live" ? null : setInterval(tick, POLL_MS);
+    const unsubscribe = live?.subscribe(tick);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      if (id !== null) clearInterval(id);
+      unsubscribe?.();
     };
-  }, []);
+  }, [router, live]);
 
-  const events = snapshot?.events ?? [];
+  const lines = (snapshot?.events ?? [])
+    .map((e) => ({ e, line: describeActivity(e) }))
+    .filter((x): x is { e: (typeof x)["e"]; line: NonNullable<(typeof x)["line"]> } => x.line !== null)
+    .slice(0, SHOWN);
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
       <Panel
         title="Activity"
-        description={`Recorded connection and sync events. Refreshes every ${POLL_MS / 1000} seconds.`}
+        description={
+          live?.state === "live"
+            ? "What each check read: every message, and whether it was received. Updates when a new event is recorded."
+            : `What each check read: every message, and whether it was received. Refreshes every ${POLL_MS / 1000} seconds while live updates are disconnected.`
+        }
         icon={Cable}
         actions={snapshot ? <span className="font-mono text-xs text-muted-foreground">{formatDateTime(snapshot.asOf)}</span> : null}
       >
@@ -69,28 +89,41 @@ export function IntegrationActivity({ data }: { data: IntegrationsViewData }) {
         ) : null}
         {!snapshot && !error ? (
           <p className="text-dense text-text-tertiary">Loading recorded events…</p>
-        ) : events.length === 0 ? (
-          <p className="text-dense text-text-tertiary">No events yet</p>
+        ) : lines.length === 0 ? (
+          <p className="text-dense text-text-tertiary">
+            Nothing recorded yet. New mail and records appear here as soon as a check reads them.
+          </p>
         ) : (
           <ol className="relative space-y-3 border-l border-border pl-4" aria-label="Recent integration events">
-            {events.slice(0, 12).map((e) => (
-              <li key={e.id} className="relative flex flex-wrap items-center gap-x-2 gap-y-1 text-dense">
+            {lines.map(({ e, line }) => (
+              <li key={e.id} className="relative text-dense">
                 <span
                   aria-hidden="true"
-                  className={cn(
-                    "absolute top-1.5 -left-[1.3rem] size-2.5 rounded-full border-2 border-card",
-                    e.status === "failed" ? "bg-status-conflicted" : "bg-primary",
-                  )}
+                  className={cn("absolute top-1.5 -left-[1.3rem] size-2.5 rounded-full border-2 border-card", TONE_DOT[line.tone])}
                 />
-                <Chip className={cn(e.status === "failed" && "bg-status-conflicted-bg text-status-conflicted")}>{EVENT_TEXT[e.type] ?? e.type}</Chip>
-                <span className="font-medium">{sourceName(e.metadata) ?? "—"}</span>
-                {typeof e.metadata.signalsIngested === "number" ? (
-                  <span className="num font-mono text-xs text-muted-foreground">+{e.metadata.signalsIngested}</span>
-                ) : null}
-                {e.errorClass ? <span className="font-mono text-xs text-destructive">{e.errorClass}</span> : null}
-                <time dateTime={e.occurredAt} className="ml-auto font-mono text-xs text-muted-foreground">
-                  {formatDateTime(e.occurredAt)}
-                </time>
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span className="font-semibold">{line.source}</span>
+                  {line.subject ? (
+                    <span className="min-w-0 max-w-full truncate text-foreground" title={line.subject}>
+                      &ldquo;{line.subject}&rdquo;
+                    </span>
+                  ) : null}
+                  <time dateTime={e.occurredAt} className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                    {formatDateTime(e.occurredAt)}
+                  </time>
+                </div>
+                <p className={cn("mt-0.5 text-muted-foreground", line.tone === "bad" && "text-destructive")}>
+                  <span className="sr-only">{TONE_LABEL[line.tone]}: </span>
+                  {line.text}
+                  {line.link ? (
+                    <>
+                      {" "}
+                      <Link href={line.link.href} className="font-medium text-foreground underline underline-offset-4">
+                        {line.link.label}
+                      </Link>
+                    </>
+                  ) : null}
+                </p>
               </li>
             ))}
           </ol>

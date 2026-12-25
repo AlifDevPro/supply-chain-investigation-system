@@ -13,10 +13,22 @@ export class AdapterFetchError extends Error {
     readonly errorClass: "source_unavailable" | "timeout" | "validation_error" | "authorization_denied",
     message: string,
     readonly httpStatus: number | null = null,
+    /** The provider's own error code and short message, for server logs only. Never includes tokens or payloads. */
+    readonly providerDetail: string | null = null,
   ) {
     super(message);
     this.name = "AdapterFetchError";
   }
+}
+
+/** Provider error code and message from a JSON error body (Zoho `code`/`message`, OAuth `error`), length-capped. */
+export function providerErrorDetail(body: unknown): string | null {
+  if (!body || typeof body !== "object") return null;
+  const b = body as Record<string, unknown>;
+  const code = typeof b.code === "number" || typeof b.code === "string" ? String(b.code) : typeof b.error === "string" ? b.error : null;
+  const message = typeof b.message === "string" ? b.message : typeof b.error_description === "string" ? b.error_description : null;
+  if (code === null && message === null) return null;
+  return [code, message].filter(Boolean).join(": ").replace(/[^\x20-\x7E]/g, " ").slice(0, 160);
 }
 
 function classifyStatus(status: number): HttpStatusClass {
@@ -69,9 +81,9 @@ export async function fetchProviderJson(params: {
       }
     }
     if (response.status === 401 || response.status === 403) {
-      throw new AdapterFetchError(statusClass, "authorization_denied", "Provider rejected the credentials.", response.status);
+      throw new AdapterFetchError(statusClass, "authorization_denied", "Provider rejected the credentials.", response.status, providerErrorDetail(body));
     }
-    if (response.status === 429) throw new AdapterFetchError(statusClass, "source_unavailable", "Provider rate limit reached.", response.status);
+    if (response.status === 429) throw new AdapterFetchError(statusClass, "source_unavailable", "Provider rate limit reached.", response.status, providerErrorDetail(body));
     if (!response.ok) {
       const invalidGrant = response.status === 400 && (body as { error?: unknown } | null)?.error === "invalid_grant";
       throw new AdapterFetchError(
@@ -79,6 +91,7 @@ export async function fetchProviderJson(params: {
         invalidGrant ? "authorization_denied" : "source_unavailable",
         invalidGrant ? "Provider rejected the authorization grant." : `Provider returned HTTP ${response.status}.`,
         response.status,
+        providerErrorDetail(body),
       );
     }
     return { body, status: response.status };

@@ -58,6 +58,7 @@ export class MockProvider implements AiProvider {
   readonly kind = "mock" as const;
   readonly model = "mock-extractor-1";
   readonly label = "mock provider (deterministic, not a model)";
+  readonly remote = false;
 
   async generateJson(request: GenerateJsonRequest): Promise<GenerateJsonResponse> {
     if (request.task !== EXTRACTION_PROMPT_VERSION) throw new AiUnavailableError(`unsupported_task`);

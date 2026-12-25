@@ -54,6 +54,11 @@ function pairs(): Pair[] {
     { fg: "ring", bg: "background", min: NON_TEXT, label: "focus ring on canvas" },
     { fg: "ring", bg: "card", min: NON_TEXT, label: "focus ring on card" },
   ];
+  for (const h of ["blue", "green", "amber", "violet", "rose", "teal", "orange"]) {
+    t.push({ fg: `hue-${h}`, bg: `hue-${h}-bg`, min: TEXT, label: `icon hue ${h} on its tile` });
+    t.push({ fg: `hue-${h}`, bg: "card", min: NON_TEXT, label: `icon hue ${h} on card` });
+    t.push({ fg: `hue-${h}`, bg: "sidebar", min: NON_TEXT, label: `icon hue ${h} in sidebar` });
+  }
   for (const s of ["verified", "reported", "inferred", "assumed", "unknown", "conflicted", "stale"]) {
     t.push({ fg: `status-${s}-fg`, bg: `status-${s}-bg`, min: TEXT, label: `claim state: ${s}` });
   }

@@ -7,7 +7,6 @@ describe("LifecycleFlow", () => {
   it("shows a count and label for every workflow step, from the distribution", async () => {
     const { container } = render(
       <LifecycleFlow
-        source="synthetic fixture"
         rows={[
           { state: "investigating", count: 2 },
           { state: "needs_review", count: 3 },
@@ -20,12 +19,12 @@ describe("LifecycleFlow", () => {
     expect(items).toHaveLength(6);
     expect(within(list).getByText("Human review").parentElement).toHaveTextContent("3");
     expect(screen.getByText("1 blocked")).toBeInTheDocument();
-    expect(screen.getByText(/6/).closest("p")).toHaveTextContent("6 cases · synthetic fixture");
+    expect(screen.getByText(/6/).closest("p")).toHaveTextContent("6 cases");
     expect(await axeViolations(container)).toEqual([]);
   });
 
   it("omits the blocked branch when nothing is blocked", () => {
-    render(<LifecycleFlow source="x" rows={[{ state: "resolved", count: 1 }]} />);
+    render(<LifecycleFlow rows={[{ state: "resolved", count: 1 }]} />);
     expect(screen.queryByText(/blocked/)).toBeNull();
   });
 });

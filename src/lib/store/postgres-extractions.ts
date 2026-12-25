@@ -21,7 +21,7 @@ const iso = (v: unknown): string => (v instanceof Date ? v : new Date(String(v))
 function rowToExtraction(row: SqlRow): StoredExtraction {
   const provider = String(row.provider);
   const status = String(row.status);
-  if (provider !== "mock" && provider !== "ollama") throw new Error("unexpected provider");
+  if (provider !== "mock" && provider !== "ollama" && provider !== "openai") throw new Error("unexpected provider");
   if (!["completed", "invalid_output", "unavailable", "timeout"].includes(status)) throw new Error("unexpected status");
   return {
     tenantId: String(row.tenant_id),

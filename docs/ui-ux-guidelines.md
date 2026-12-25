@@ -22,14 +22,24 @@ Applies to every interface in this repository. Derived from `AGENTS.md` sections
 ## 2. Look and feel
 
 - Light theme is primary; dark is an alternative (Light / Dark / System in the header).
-- Visual identity follows the supplied reference (`docs/adr/0006-reference-visual-identity.md`): near-white
-  canvas, white cards, soft grey bento tiles, hairline borders, navy-black ink (`--primary`) for text and
-  primary buttons, a dark-teal AI panel (`--ink-panel`), a pale-blue security panel (`--calm-panel`), and a
-  violet sparkle (`--spark`) on AI affordances only.
+- Visual identity follows the OpenAI API platform dashboard, as requested by the product owner (it replaces the
+  earlier reference in `docs/adr/0006-reference-visual-identity.md`): white canvas and cards, neutral greys,
+  hairline borders with no drop shadows, neutral black ink (`--primary`) for text and primary buttons, a black
+  announcement-style panel (`--ink-panel`), a pale neutral panel (`--calm-panel`), and a violet sparkle
+  (`--spark`) on AI affordances only.
+- Sidebar: organization row with the collapse button, foldable sentence-case groups (Operate / Explore /
+  Govern), 32px rows with grey icons, a light grey pill for the active page, user row in the footer.
+- Stat groups (Overview key metrics, pipeline) are one bordered frame split by 1px dividers, like the
+  platform's usage cards. Tabs are grey pill tracks with a white active pill.
 - Forbidden: dark-navy page backgrounds, electric-blue accents, blue-purple gradients, neon, glass effects,
   decorative charts, decorative AI imagery, gratuitous animation.
-- Elevation: page sections use `rounded-2xl bg-card shadow-float`; inner tiles `rounded-xl bg-muted/70`;
-  tables sit in `rounded-xl` hairline frames; overlays use `--overlay-shadow`.
+- One border per level: nothing bordered goes inside a bordered card. Inner lists use dividers, inner tiles a
+  `bg-muted/60` fill, and a `DataTable` inside a `Panel` drops its own frame.
+- Icon colors (`--hue-*`, `src/components/status/hue.ts`): blue, green, amber, violet, rose, teal and orange
+  give sidebar, metric, panel and pipeline-step icons their own identity. They are decorative, always next
+  to a text label, and never stand in for status (status keeps the claim-state and severity colors).
+- Elevation: `shadow-float` is a 1px hairline ring (no blur); sections use `rounded-2xl bg-card shadow-float`
+  (12px radius); inner tiles `rounded-xl bg-muted/70` or `border`; overlays use `--overlay-shadow`.
 - Tokens live in `src/app/globals.css` as semantic variables; components use semantic Tailwind names
   (`bg-card`, `text-muted-foreground`, `border-border-strong`, `text-status-stale`). Do not hardcode hex values
   in components. shadcn's `--accent` is a hover surface; brand ink is `--primary`.
@@ -44,7 +54,8 @@ Applies to every interface in this repository. Derived from `AGENTS.md` sections
 | Identifiers, timestamps, quantities | IBM Plex Mono | tabular numerals |
 | Page and section titles | IBM Plex Sans, semibold, tight tracking | matches the reference's geometric headings |
 
-Scale 12 / 13 / 14 / 16 / 20 / 26 / 32. 4px spacing grid. Radii 6 (controls) / 12 (tiles) / 16 (sections).
+Scale 12 / 13 / 14 / 16 / 20 / 26 / 32. 4px spacing grid. Radii 8 (controls and buttons) / 12 (tiles and
+sections). Figures use Plex Sans semibold, not mono display sizes.
 
 ## 3. Status vocabulary
 
@@ -64,8 +75,9 @@ as a probability.
 ## 4. Required states on every data view
 
 Loading (`loading.tsx`, skeleton without shimmer), empty (`EmptyState`, says what would populate it), error
-(`ErrorState`, no internals), permission denied (`PermissionDeniedState`), stale (`StaleDataBanner` plus the
-freshness indicator). An unreachable store shows the error state with a safe hint and never substitutes
+(`ErrorState`, no internals), permission denied (`PermissionDeniedState`), stale (`StaleDataBanner`). Pages
+show no visible title bar or load timestamp: the sidebar names the page, and `PageHeader` renders the title
+for screen readers only. An unreachable store shows the error state with a safe hint and never substitutes
 sample data. A new organization with no data sees `ConnectSourcesEmpty`, which links to Integrations.
 
 Error text must not leak stack traces, SQL, prompts or payloads. "Empty" describes the loaded view; it must
@@ -78,24 +90,34 @@ not claim a record does not exist in the underlying systems.
   Unauthenticated visitors are redirected to `/login`. Export and settings edits stay disabled.
 - Overview order: needs attention, key metrics (each with a qualifier, an as-of time and a click-to-open definition; no hover-only content), the
   investigations table, recent signals, stage distribution, recent important events.
-- Live Activity: stage rail (counts from recorded events), then the event log with filters and a per-signal
-  trace drawer. Unreached stages in a trace are hollow and read "No event recorded".
-- Investigation workspace: header (identity, state, owner, review reason, provisional impact tile, next
-  action, section links); main column answers what happened, claims, impact calculation, conflicts and
-  unknowns, affected entities, proposed actions; right rail has Evidence | Timeline | Audit. Below 1024px the
-  rail follows the main column. Evidence opens a drawer showing source system, record id, location, observed
-  and source-reported times, record version, extraction method and verification status, with a minimal excerpt.
+- Live Activity: a plain-language table by default, one row per received message (source logo, subject, record
+  kind, what happened with a text tone label, case link) plus connection problems and case updates, with search,
+  source and result filters; "Steps" opens the per-signal trace drawer. A "Technical log" tab keeps the stage rail
+  and raw event log. Unreached stages in a trace are hollow and read "No event recorded".
+- Investigation workspace: a product-details layout. Left column holds the case identity, owner, Details / Status
+  fields, Impact / Delivery / Next step, and the primary review action. Center column uses line tabs (Activity,
+  Findings, Impact, Actions, Timeline, History). Activity shows the source message, recommended actions and
+  history as compact cards. Findings keep verification states in words. Impact keeps "How we calculated this"
+  collapsed. Right column lists Affected entities (verified or inferred links in words) and Sources. Evidence
+  opens a drawer with source, times and excerpt. A Live mark follows the workspace socket.
+- Questions for the team: a rounded panel per question showing the message (source icon, kind, time, excerpt),
+  numbered questions, Answer and (held messages only) Not supply-related. AI-read details stay in the answer
+  form, marked not verified with their quotes. On an investigation the answer form opens in place; on the review
+  queue it opens in a dialog. The header bell, sidebar badge and pop-up notice show new questions.
 - Metrics must have a defined formula, source and window before they are shown (see `MetricCard`).
 - Data provenance: every Overview panel states its source (the organization's store) and the cases-as-of
-  time. Live Activity connection state is "Persisted snapshot" (with load time); it is not a live stream and
-  the copy says so.
+  time. Live Activity updates over the signed-in WebSocket when a new event is stored. If that connection
+  drops, the page says live updates are disconnected and polls until it returns.
 - Signal handling is shown with `ProcessingStatusBadge` (rejected, duplicate, triaged, held for review) and
   `RevisionBadge`; each carries an icon and text, never color alone. Recent signals has an All / Held for
   review filter (`aria-pressed`). Held signals are never hidden by default.
-- Review Queue: held signals without a case, plus cases in `needs_review` or `awaiting_approval`. Acknowledge /
-  Request more evidence / Dismiss are enabled when the signed-in role may review; otherwise they stay
-  visible and disabled with `aria-describedby` stating the reason.
-- Evidence Explorer: latest-run evidence per case. Opening a row uses the existing provenance drawer.
+- Review Queue: a live one-at-a-time queue of team questions, held signals without a case, and cases in
+  `needs_review` or `awaiting_approval`. The rail lists every waiting item; choosing one smooth-scrolls the
+  focused card. Previous / Next and arrow keys move through the queue. A Live mark follows the workspace socket.
+  Acknowledge / Request more evidence / Dismiss are enabled when the signed-in role may review; otherwise they
+  stay visible and disabled with `aria-describedby` stating the reason.
+- Evidence Explorer: latest-run sources grouped by investigation title, status chips with counts, search and a
+  source-kind filter, 8 groups per page. A row opens the drawer with a collapsible "Record details".
 - Supply Chain Graph: focused columns (Supplier → Purchase order → Material → Production order → Factory →
   Shipment) plus a relationship table. A focused view starts at one hop; Expand adds the next hop. Verified
   edges cite the foreign-key column; inferred edges come from signal reference co-mentions. The source sheet
@@ -104,12 +126,15 @@ not claim a record does not exist in the underlying systems.
   `7d` or all. Source wording names the store (organization data in Postgres, or the development memory
   store). Formulas are documented in `docs/reports-and-metrics.md`. Verified outcomes count stored
   `outcome.verified` events; verification rate uses executions completed as the denominator.
-- Integrations: reference-style hero (sources flowing into the workspace; solid lines only for providers the
-  organization actually connected), connected sources with the recorded result of the last sync, the provider
-  catalog (Gmail and Zoho Inventory connectable; others "Coming soon"), a connect dialog stating what is read
-  and what never happens, a connection sheet (Sync now, Gmail label, run history, two-step Disconnect), the
-  pale-blue "Secure by default" panel and an activity feed polled every 10s from persisted events. Never
-  "healthy" or "live" without a recorded sync. See `docs/integrations-oauth.md`.
+- Integrations: reference-style hero (copy, Read-only / Encrypted tokens / Revocable chips, recorded counts,
+  and the catalog on concentric arcs; a logo is ringed only when the organization has a connection for it),
+  connected sources with "last checked" time and the automatic check interval, large cards for connectable
+  providers (Gmail, Zoho Inventory) and a compact "Coming soon" strip, a connect dialog stating what is read
+  and what never happens, a connection sheet (Gmail label, run history, two-step Disconnect; no manual check button, checking is automatic) and an
+  activity log updated over the workspace WebSocket from persisted events: one sentence per message read (provider, subject, and
+  whether it was received and what happened), with a text label for each tone so color is never the only cue. Brand marks sit in white `LogoTile`s in both themes; sources are
+  listed in `docs/brand-assets.md`. Never "healthy" or "live" without a recorded sync. See
+  `docs/integrations-oauth.md`.
 - Live Activity: optional `?filter=integration` for MCP/connector events only.
 - Audit & Security: append-only events as the audit trail; RLS and mutation guards read from Postgres when
   configured. Export is disabled.

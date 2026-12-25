@@ -8,7 +8,7 @@ export const CASE_RULE_VERSION = "case-rules.v1";
 
 export type CaseDecision =
   | { action: "create"; reason: "origin" | "operator_opened" }
-  | { action: "attach"; caseId: string; reason: "related_reference" }
+  | { action: "attach"; caseId: string; reason: "related_reference" | "information_answer" }
   | { action: "hold"; why: string }
   | { action: "skip"; why: string };
 
