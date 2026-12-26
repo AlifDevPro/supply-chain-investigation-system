@@ -123,3 +123,10 @@ describe("triageSignal (triage.v1)", () => {
     expect(triage({})).toEqual(a);
   });
 });
+
+it("routes ERP cancellations and date slips without treating an earlier date as a delay", () => {
+  const classify = (label: string) => triage({ sourceType: "erp_purchase_order", label, excerpt: "Update", references: { purchaseOrder: "PO-12" }, quantity: { value: 10, unit: "m" } }).outcome;
+  expect(classify("PO-12 cancelled")).toBe("relevant");
+  expect(classify("PO-12 delivery date changed 2026-10-22 → 2026-10-25")).toBe("relevant");
+  expect(classify("PO-12 delivery date changed 2026-10-25 → 2026-10-22")).toBe("uncertain");
+});

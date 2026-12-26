@@ -13,6 +13,7 @@ import {
   type RunSummary,
 } from "@/lib/domain";
 import type { OpenCaseReference } from "@/lib/ingestion/triage";
+import { decisionSchema } from "@/lib/domain/decision";
 import { z } from "zod";
 import {
   OPEN_CASE_STATES,
@@ -118,16 +119,16 @@ async function insertChildren(q: SqlQueryable, run: StoredRun) {
          extraction_method, verification_status, data_mode)
        select $1, $2, $3, x.id, x.position, x.source_system, x.source_type, x.source_table, x.source_record_id, x.title,
               x.excerpt, x.field_location, x.observed_at, x.source_reported_at, x.record_version, x.extraction_method,
-              x.verification_status, 'live'
+              x.verification_status, x.data_mode
          from jsonb_to_recordset($4::text::jsonb) as x(id text, position int, source_system text, source_type text,
               source_table text, source_record_id text, title text, excerpt text, field_location text,
               observed_at timestamptz, source_reported_at timestamptz, record_version text, extraction_method text,
-              verification_status text)`,
+              verification_status text, data_mode text)`,
       [...base, json(run.evidence.map((e, position) => ({
         id: e.id, position, source_system: e.sourceSystem, source_type: e.sourceType, source_table: e.sourceTable ?? null,
         source_record_id: e.sourceRecordId, title: e.title, excerpt: e.excerpt, field_location: e.fieldLocation,
         observed_at: e.observedAt, source_reported_at: e.sourceReportedAt, record_version: e.recordVersion,
-        extraction_method: e.extractionMethod, verification_status: e.verificationStatus,
+        extraction_method: e.extractionMethod, verification_status: e.verificationStatus, data_mode: e.dataMode,
       })))],
     );
   }
@@ -179,7 +180,7 @@ function rowToEvidence(e: SqlRow, caseId: string) {
 }
 
 async function loadRun(q: SqlQueryable, tenantId: string, runId: string): Promise<StoredRun | null> {
-  const heads = await q.query(`select ${RUN_COLUMNS} from investigation_runs where tenant_id = $1 and id = $2`, [tenantId, runId]);
+  const heads = await q.query(`select ${RUN_COLUMNS}, decision_brief from investigation_runs where tenant_id = $1 and id = $2`, [tenantId, runId]);
   const head = heads[0];
   if (!head) return null;
   const caseId = String(head.case_id);
@@ -195,6 +196,7 @@ async function loadRun(q: SqlQueryable, tenantId: string, runId: string): Promis
   const delivery = impacts.find((i) => i.kind === "delivery_risk");
   return {
     ...rowToRunHead(head),
+    ...(head.decision_brief ? { decision: decisionSchema.parse(head.decision_brief) } : {}),
     evidence: evidence.map((e) => rowToEvidence(e, caseId)),
     claims: claims.map((c) =>
       claimSchema.parse({ id: c.id, caseId, statement: c.statement, state: c.state, basis: c.basis, evidenceIds: c.evidence_ids, dataMode: c.data_mode }),
@@ -277,10 +279,10 @@ function makeTx(q: SqlQueryable): InvestigationTx {
       await mapErrors(async () => {
         await q.query(
           `insert into investigation_runs (tenant_id, id, case_id, run_number, trigger, trigger_signal_id, rule_versions,
-             retrieval, entities, started_at, finished_at, data_mode)
-           values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb, $10, $11, 'live')`,
+             retrieval, entities, started_at, finished_at, data_mode, decision_brief)
+           values ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8::text::jsonb, $9::text::jsonb, $10, $11, 'live', $12::text::jsonb)`,
           [run.tenantId, run.id, run.caseId, run.runNumber, run.trigger, run.triggerSignalId, json(run.ruleVersions),
-            json(run.retrieval), json(run.entities), run.startedAt, run.finishedAt],
+            json(run.retrieval), json(run.entities), run.startedAt, run.finishedAt, run.decision ? json(run.decision) : null],
         );
         await insertChildren(q, run);
       }, "investigation_runs");

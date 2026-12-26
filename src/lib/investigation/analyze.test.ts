@@ -106,7 +106,7 @@ describe("investigation.v1 rules", () => {
     const s = caseSignal("SIG-6", { label: "PO-99999 delayed three days", references: { purchaseOrder: "PO-99999" } });
     const { analysis } = await run([s]);
     const u = analysis.unknowns.find((x) => x.description.includes("PO-99999"));
-    expect(u?.description).toMatch(/not found in the synthetic ERP records searched for this tenant/);
+    expect(u?.description).toMatch(/not found in the purchase orders searched for this organization/);
     expect(JSON.stringify(analysis)).not.toMatch(/does not exist/i);
     expect(analysis.shortage).toBeNull();
     expect(analysis.deliveryRisk).toBeNull();

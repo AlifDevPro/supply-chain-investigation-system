@@ -89,7 +89,7 @@ function SystemTab({ data }: { data: SettingsData }) {
           <ConfigTile label="MCP tool timeout" ok value={`${data.mcpTimeoutMs} ms`} />
         </ul>
       </Panel>
-      <Panel title="AI extraction" icon={Cpu} actions={<InfoHint label="AI extraction">Signal extraction uses local providers only, with no remote fallback. Ask AI is configured separately under Organization.</InfoHint>}>
+      <Panel title="AI extraction" icon={Cpu} actions={<InfoHint label="AI extraction">The server selects one provider. Remote processing requires organization opt-in. There is no provider fallback.</InfoHint>}>
         <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-label="AI extraction">
           <ConfigTile label="Provider" ok={data.aiProvider !== "none"} value={data.aiProvider} />
           <ConfigTile label="Model" ok={set(data.ollamaModel)} value={data.ollamaModel} />
@@ -134,6 +134,7 @@ export function SettingsView({ data, tab = "organization" }: { data: SettingsDat
       </TabsList>
       <TabsContent value="organization" className="space-y-5">
         <OrganizationTab data={data} />
+        {data.canManage && <a className="text-sm underline" href="/docs/admin">Documentation studio ↗</a>}
         <AiSettingsPanel status={data.ai} canManage={data.canManage} />
       </TabsContent>
       <TabsContent value="team">

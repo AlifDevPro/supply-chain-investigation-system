@@ -129,6 +129,7 @@ export function toInvestigationDetail(
     sourceSignal: origin ? toSignal(origin) : null,
     evidence: latest?.evidence ?? [],
     claims: latest?.claims ?? [],
+    decision: latest?.decision,
     impact: latest?.shortage ?? null,
     deliveryRisk: latest?.deliveryRisk ?? null,
     unknowns: latest?.unknowns ?? [],

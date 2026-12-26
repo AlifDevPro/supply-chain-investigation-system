@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractHints, looksSupplyRelated } from "./gmail";
+import { extractHints, isSupplyRelated, looksSupplyRelated } from "./gmail";
 
 describe("extractHints", () => {
   it("reads 'order 11222' as a reported purchase order when the message never writes PO", () => {
@@ -21,5 +21,14 @@ describe("extractHints", () => {
 describe("looksSupplyRelated", () => {
   it("keeps the ungrammatical delay because it mentions an order", () => {
     expect(looksSupplyRelated("Your order 11222 will be arrived 2 day letter")).toBe(true);
+  });
+});
+
+describe("inbox screening", () => {
+  it("uses model context for ambiguous messages and preserves high-impact signals", async () => {
+    expect(await isSupplyRelated(async () => true, "The mill cannot make Friday")).toBe(true);
+    expect(await isSupplyRelated(async () => false, "Place your order for office coffee")).toBe(false);
+    expect(await isSupplyRelated(async () => false, "PO-77410 delayed")).toBe(true);
+    expect(await isSupplyRelated(async () => null, "Warehouse notice")).toBe(true);
   });
 });

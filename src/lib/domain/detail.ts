@@ -1,3 +1,4 @@
+import { decisionSchema } from "@/lib/domain/decision";
 import { z } from "zod";
 import {
   auditEntrySchema,
@@ -38,6 +39,7 @@ export const runSummarySchema = z.object({
 export type RunSummary = z.infer<typeof runSummarySchema>;
 
 export const investigationDetailSchema = z.object({
+  decision: decisionSchema.optional(),
   case: caseSchema,
   /** false when this synthetic dataset has no evidence-level detail for the case. */
   detailAvailable: z.boolean(),

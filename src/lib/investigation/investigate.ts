@@ -1,3 +1,5 @@
+import type { Decision } from "@/lib/domain/decision";
+import { recommend } from "./decision";
 import { analyzeCase, INVESTIGATION_RULE_VERSION, type Analysis } from "./analyze";
 import { CASE_RULE_VERSION, deriveCaseOutcome, type CaseOutcome } from "./case-rules";
 import { BoundedReader, type BusinessRecordReader, type RetrievalAccounting } from "./reader";
@@ -7,6 +9,7 @@ import { SHORTAGE_RULE_VERSION } from "@/lib/impact/shortage";
 import { DELIVERY_RISK_RULE_VERSION } from "@/lib/impact/delivery-risk";
 
 export const RULE_VERSIONS = {
+  decision: "decision-summary.v1",
   investigation: INVESTIGATION_RULE_VERSION,
   caseRules: CASE_RULE_VERSION,
   shortage: SHORTAGE_RULE_VERSION,
@@ -18,6 +21,7 @@ export const RULE_VERSIONS = {
 } as const;
 
 export interface InvestigationResult {
+  decision: Decision;
   retrieved: Retrieved;
   accounting: RetrievalAccounting;
   analysis: Analysis;
@@ -45,8 +49,11 @@ export async function investigateSignals(params: {
   const t1 = params.monotonicMs();
   const analysis = analyzeCase({ runId: params.runId, caseId: params.caseId, signals: params.signals, retrieved, now: params.now });
   const outcome = deriveCaseOutcome(params.signals, analysis);
+  const decision = await recommend(retrieved, analysis, bounded, params.now.toISOString().slice(0, 10), outcome.nextAction);
+  outcome.nextAction = decision.action.slice(0, 300);
   const t2 = params.monotonicMs();
   return {
+    decision,
     retrieved,
     accounting: bounded.accounting(),
     analysis,

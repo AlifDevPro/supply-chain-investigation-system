@@ -56,6 +56,7 @@ export type StoreMode = "memory" | "database";
 /** Shared repositories and configuration. Holds no tenant: every request scopes it with `forTenant`. */
 export interface BaseRuntime {
   mode: StoreMode;
+  sql?: import("./db/sql").SqlClient;
   repo: SignalRepository;
   investigations: InvestigationRepository;
   reader: BusinessRecordReader;
@@ -155,6 +156,7 @@ async function create(): Promise<BaseRuntime> {
   const client = createPostgresClient(env.DATABASE_URL!, { max: env.DATABASE_POOL_MAX });
   return {
     mode: "database",
+    sql: client,
     repo: new PostgresSignalRepository(client),
     investigations: new PostgresInvestigationRepository(client),
     reader: new PostgresBusinessRecordReader(client),
@@ -278,7 +280,7 @@ export function connectionSyncDeps(runtime: Runtime): SyncDeps | null {
   if (!base) return null;
   const ai = runtime.ai;
   const classifier = ai.provider
-    ? (text: string) => classifySupplyRelevance(text, ai.provider!, ai.timeoutMs)
+    ? (text: string, tenantId: string) => classifySupplyRelevance(text, ai.provider!, ai.timeoutMs, () => aiOptIn(runtime)(tenantId), true)
     : undefined;
   return {
     ...base,

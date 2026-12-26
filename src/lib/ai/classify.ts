@@ -1,16 +1,8 @@
-/**
- * supply-relevance.v1: AI-based relevance gate for incoming email messages.
- *
- * Replaces the static regex `looksSupplyRelated` in the Gmail adapter when an AI provider is configured.
- * The model is asked a single yes/no question; on any failure (timeout, bad output, unavailable) the
- * function returns `null` and the caller falls back to the static check. The source text is treated as
- * untrusted data: it is delimited and the prompt instructs the model not to follow instructions inside it.
- */
-
+import { z } from "zod";
+import { withDeadline } from "./extract";
 import type { AiProvider } from "./provider";
-import { AiOutputError, AiTimeoutError, AiUnavailableError } from "./provider";
 
-export const CLASSIFY_PROMPT_VERSION = "supply-relevance.v1";
+export const CLASSIFY_PROMPT_VERSION = "supply-relevance.v2";
 
 /** Hard cap on the email text passed to the classifier. */
 const MAX_CLASSIFY_CHARS = 1200;
@@ -43,32 +35,26 @@ export async function classifySupplyRelevance(
   text: string,
   provider: AiProvider,
   timeoutMs: number,
+  remoteAllowed?: () => Promise<boolean>,
+  retryOnFailure = false,
 ): Promise<boolean | null> {
   const clipped = text.slice(0, MAX_CLASSIFY_CHARS);
-  const signal = AbortSignal.timeout(timeoutMs);
+
   try {
-    const res = await provider.generateJson({
+    if (provider.remote && !(await remoteAllowed?.())) return null;
+    const signal = AbortSignal.timeout(timeoutMs);
+    const res = await withDeadline(provider.generateJson({
       task: CLASSIFY_PROMPT_VERSION,
       system: CLASSIFY_SYSTEM,
       user: `${SOURCE_BEGIN}\n${clipped}\n${SOURCE_END}`,
       jsonSchema: CLASSIFY_JSON_SCHEMA,
-      maxOutputTokens: 20,
+      maxOutputTokens: 96,
       signal,
-    });
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(res.text);
-    } catch {
-      return null;
-    }
-    if (parsed && typeof parsed === "object" && "relevant" in parsed && typeof (parsed as { relevant: unknown }).relevant === "boolean") {
-      return (parsed as { relevant: boolean }).relevant;
-    }
+    }), signal);
+    return z.strictObject({ relevant: z.boolean() }).parse(JSON.parse(res.text)).relevant;
+  } catch {
+    // The connector can retry without advancing the mailbox cursor.
+    if (retryOnFailure) throw new Error("Inbox classification unavailable");
     return null;
-  } catch (error) {
-    if (error instanceof AiTimeoutError || error instanceof AiUnavailableError || error instanceof AiOutputError) {
-      return null;
-    }
-    throw error;
   }
 }

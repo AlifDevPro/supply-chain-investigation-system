@@ -39,7 +39,7 @@ export function AiSettingsPanel({ status, canManage }: { status: AiStatus; canMa
       id="ai"
       title="AI"
       icon={Sparkles}
-      description={`Ask AI, fact extraction and information-request wording use the provider set on the server (AI_PROVIDER). When on, members' questions, signal text and the records the AI looks up are ${destination}. AI can only read, and only this organization's data.`}
+      description={`Ask AI, Gmail inbox screening, decision summaries, fact extraction and information requests use the provider set on the server (AI_PROVIDER). When on, members' questions, ambiguous inbox subjects and excerpts (including potentially unrelated mail), case findings, signal text and the records the AI looks up are ${destination}. AI can only read, and only this organization's data.`}
     >
       <div className="space-y-4">
         <ul className="grid gap-2 sm:grid-cols-3" aria-label="AI status">

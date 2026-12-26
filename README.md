@@ -1039,6 +1039,12 @@ npm run db:migrate                     # applies 0013_information_requests and 0
 
 ---
 
+### 14.13 Investigation recommendations
+
+Apply `npm run db:migrate` against the intended development database before starting this version. Migration 0015 adds an optional decision brief to each investigation run. Open a new or re-run investigation to see the recommendation, possible alternative supplier lines, residual demand and supporting evidence. Existing runs retain their original analysis.
+
+With an authorized provider, AI screens ambiguous Gmail inbox messages and selects the most relevant findings and missing fact for the brief. Remote processing requires manager opt-in under Organization. Inbox screening can include unrelated mail excerpts. Calculations stay on the server. The brief cannot approve purchases, send mail or change orders. See [decision rules and limitations](docs/investigation.md#decision-brief-for-new-runs).
+
 ## 15. Environment Configuration
 
 Keep secrets out of source control.
@@ -1431,37 +1437,12 @@ A feature is complete only when its applicable requirements are met.
 
 ## 22. Current Limitations
 
-Until implemented and verified, the following must not be assumed to exist:
+The repository includes ingestion, investigation, authorization, approval workflows, reports, live updates, Gmail and Zoho connectors and configurable AI. Availability depends on the configured database, migrations, organization permissions, provider credentials and connected data. Local tests do not establish production readiness.
 
-- Production supplier or ERP integrations.
-- Live factory inventory data.
-- Real-time operational event ingestion.
-- A functioning investigation engine.
-- A configured PostgreSQL database. Persistence code exists (Phase 2) but only runs when you provide `DATABASE_URL`.
-- A connected AI model provider.
-- MCP servers or external tool integrations.
-- Real operational dashboards or reports.
-- Automated action execution.
-- Verified business savings or resolution improvements.
-- Production deployment or production-grade security certification.
-
-Synthetic data is appropriate for development and demonstration, but it must remain distinguishable from real operational data.
-
-**Phase 1 status:** the repository contains a runnable interface shell (Overview, Live Activity, Investigations, and one fully detailed synthetic investigation, INV-2041) on labelled synthetic fixtures. Live Activity is a recorded replay of fixture events, not a live stream. The shortage calculation (`src/lib/impact/shortage.ts`) is real deterministic code with unit tests, but it runs over fixture inputs. There is no backend, authentication, database, event stream, AI provider, MCP integration or approval workflow; the Approve and Reject controls are disabled by design.
-
-**Phase 2 status:** signal ingestion (`POST /api/signals`), strict validation, normalization, deduplication (`dedupe.v1`) and deterministic triage (`triage.v1`) are implemented, with persisted signals and append-only events visible in Live Activity and Overview when `DATA_SOURCE` is `memory` or `database`. Limitations: the Supabase migration, seed and live repository-contract suite (`TEST_DATABASE_URL`) have not been run against a hosted Supabase project in this repository's verification; the SQL was exercised through PGlite (in-process Postgres) and the `postgres` driver and CLI scripts against a local Postgres-protocol server only. There is no user authentication (one shared ingest key maps to one demo tenant), the rate limiter is per process, cases and Overview metrics are still fixtures, and there is no live event push, so pages show a snapshot taken at load time. No AI model, evidence retrieval, impact calculation, review or approval workflow exists yet.
-
-**Phase 3 status:** synthetic business records (0002) and append-only investigation runs, evidence, claims, conflicts, unknowns and impact calculations (0003) are persisted; cases are created or linked by `case-rules.v1` after the signal commits, with deterministic `shortage.v1` and `delivery-risk.v1` results labelled verified or provisional. The Investigations list, case detail and Overview read persisted cases in store modes. No AI model is used, no action is proposed or approved (the case page says so), operator actions are unauthenticated and behind `ENABLE_OPERATOR_ACTIONS`, business records only change through the seed script, and pages are still load-time snapshots.
-
-**Phase 4 status:** a provider interface with a deterministic mock and a loopback-only Ollama adapter extracts candidate facts (`signal-extraction.v1`) from stored signals. Output is schema-validated and grounded in the source text, compared with the rule values and stored append-only in `ai_extractions` (0004) with `extraction.*` events. Suggestions are displayed only; no calculation, triage, claim or case decision uses them. AI is off by default. The Ollama adapter is tested against a mocked HTTP layer; extraction quality with a real local model has not been measured. There is no remote provider and no fallback between providers.
-
-**Phase 5 status:** signed-in roles (`reviewer`, `procurement`, `manager`) are required for the app shell. Review Queue and case proposed-action controls call server actions; the server rejects anonymous, wrong-role and stale-version posts. Synthetic execution never updates suppliers, inventory or purchase orders. `action.execution_completed` does not resolve a case. Reports count stored `outcome.verified` events only. Export and settings edits remain disabled.
-
-**Ask AI status:** an opt-in OpenAI assistant (Ask AI page, ⌘K prompt, Settings toggle, Audit history) is implemented with a read-only tool allowlist, strict output validation and stored history. It was tested against a fake provider only; no real OpenAI call has been made and answer quality is unmeasured.
-
-**UI status:** every primary navigation route is a real page. Unauthenticated visitors see `/login`. Nothing on these pages invents metrics or claims a source is healthy.
-
-This section should be updated as capabilities become operational.
+- Alternative sourcing is limited to matching open purchase order lines already available to the organization. Pricing, spare capacity and supplier qualification are unverified.
+- Production demand must be present to calculate coverage. A connected mailbox or inventory account alone is insufficient.
+- Execution is synthetic. Approving a proposal does not place an order or email a supplier. A changed record alone cannot demonstrate business success.
+- Live provider quality, hosted migration compatibility, deployed security and measurable business outcomes require separate validation. The read-only shadow pilot requires participating operators and authorized records.
 
 ---
 
@@ -1503,3 +1484,13 @@ Do not add AI agents, graph databases, vector databases, message brokers, or oth
 **Every important conclusion must have a traceable basis. Every consequential action must be authorized. Every claimed outcome must be verifiable.**
 
 The objective is not to build the largest possible AI system. It is to build a reliable investigation platform that helps people make better supply-chain decisions with less manual effort and greater accountability.
+## Public documentation and investor presentation
+
+Run `npm run db:migrate` before using the studio. Migration 0016 creates the publication table with row-level security. The application uses its existing server database role. In development, memory mode keeps drafts until the process restarts.
+
+1. Sign in as a manager. Open **Settings → Organization → Documentation studio** or visit `/docs/admin`. Edit chapter text in place. Use drag and drop or the arrow buttons to reorder sections. Preview and save a draft.
+2. To assign the public address, copy the organization ID from Settings into the server variable `DOCS_TENANT_ID`. Restart the server. Without this setting, the built-in product and technical guide stays publicly available while managers can prepare private organization drafts.
+3. Replace the proposed business assumptions with approved statements. Add consenting team members under Team. Publishing exposes the entered photos, names, roles, email addresses and the organization's aggregate active account, event and case counts and AI provider type.
+4. Publish the edition, then enable the UTC schedule. The first window covers June 10 through June 14, 2027, with June 15 at 00:00 UTC as the exclusive cutoff. The immediate option opens a one-hour window. Turn off disables public reads. Check `/docs` in a signed-out browser.
+
+The pitch includes an illustrative fabric scenario. Use Full guide for the engineering chapters. Share an anchor link, use the browser print dialog for PDF or download the selected view as Markdown. The public page checks access and metrics every 15 seconds. The endpoint and feature lists refresh at build time from the allowlist in next.config.ts. New chapters need an entry in content.ts and can register a visual in story.tsx. Editing a draft preserves the published edition. Publishing increments the edition and replaces the previous snapshot.

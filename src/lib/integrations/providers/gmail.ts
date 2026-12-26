@@ -176,17 +176,12 @@ export function messageToSignal(message: GmailMessage): SignalInput | null {
   return retry.success ? retry.data : null;
 }
 
-/**
- * Relevance check for inbox messages. When an AI classifier is provided it is called first; if it returns
- * `null` (unavailable or bad output) the static check is used as a fallback. This ensures mail is never
- * silently dropped due to a model outage.
- */
-async function isSupplyRelated(classifier: SyncContext["classifier"], text: string): Promise<boolean> {
-  if (classifier) {
-    const result = await classifier(text);
-    if (result !== null) return result;
-  }
-  return looksSupplyRelated(text);
+/** Keep concrete operational signals even if a model would reject them. Screen ambiguous mail only. */
+export async function isSupplyRelated(classifier: SyncContext["classifier"], text: string): Promise<boolean> {
+  if (!classifier) return looksSupplyRelated(text);
+  if (PO_PATTERN.test(text) || ORDER_NUMBER.test(text) || QUANTITY_PATTERN.test(text) ||
+      /\b(delay(?:s|ed|ing)?|late|shortage|on hold|rejected|failed inspection|stockout|rescheduled)\b/i.test(text)) return true;
+  return (await classifier(text)) ?? looksSupplyRelated(text);
 }
 
 async function get(call: ProviderCall, path: string, maxBytes = 256 * 1024) {

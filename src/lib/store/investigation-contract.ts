@@ -51,6 +51,7 @@ async function analysedRun(h: InvestigationHarness, caseId: string, signalId: st
     ruleVersions: { ...RULE_VERSIONS }, retrieval: retrievalSummary(result.accounting), entities: result.analysis.entities,
     startedAt: NOW.toISOString(), finishedAt: NOW.toISOString(),
     evidence: result.analysis.evidence, claims: result.analysis.claims, unknowns: result.analysis.unknowns,
+    decision: result.decision,
     conflicts: result.analysis.conflicts, shortage: result.analysis.shortage, deliveryRisk: result.analysis.deliveryRisk,
   };
 }
@@ -88,6 +89,7 @@ export function describeInvestigationContract(name: string, setup: () => Promise
       expect(detail?.links.map((l) => l.signalId)).toEqual(["SIG-1"]);
       expect(detail?.runs).toHaveLength(1);
       expect(detail?.runs[0]?.counts.evidence).toBe(run.evidence.length);
+      expect(detail?.latest?.decision).toEqual(run.decision);
       expect(detail?.latest?.evidence).toEqual(run.evidence);
       expect(detail?.latest?.claims).toEqual(run.claims);
       expect(detail?.latest?.unknowns).toEqual(run.unknowns);

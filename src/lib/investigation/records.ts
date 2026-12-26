@@ -8,6 +8,8 @@ import { isoTimestampSchema, unitSchema } from "@/lib/domain/common";
  * Reader implementations validate rows against these schemas; a malformed row is an error, not a guess.
  */
 export const recordMetaSchema = z.object({
+  dataMode: z.enum(["synthetic", "live"]).optional(),
+  sourceSystem: z.string().optional(),
   sourceTable: z.string().min(1),
   recordId: z.string().min(1),
   recordVersion: z.number().int().positive(),
@@ -96,3 +98,17 @@ export type ShipmentRecord = z.infer<typeof shipmentRecordSchema>;
 
 /** Business-record reads never return more than this many rows per call. */
 export const MAX_ROWS_PER_CALL = 20;
+
+export interface SupplySearch {
+  materialId: string;
+  locationId: string;
+  excludeSupplier: string;
+  today: string;
+  deadline: string;
+}
+
+export const supplyLineSchema = poLineRecordSchema.extend({
+  supplierId: z.string().min(1),
+  supplierName: z.string().min(1),
+});
+export type SupplyLine = z.infer<typeof supplyLineSchema>;

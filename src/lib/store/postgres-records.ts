@@ -1,3 +1,4 @@
+import { supplyLineSchema, type SupplySearch } from "@/lib/investigation/records";
 import type { SqlClient, SqlQueryable, SqlRow } from "@/lib/db/sql";
 import type { BusinessRecordReader } from "@/lib/investigation/reader";
 import {
@@ -19,7 +20,8 @@ const num = (value: unknown): number => Number(value);
 const numOrNull = (value: unknown): number | null => (value === null || value === undefined ? null : Number(value));
 
 function meta(row: SqlRow, sourceTable: string, recordId: string): RecordMeta {
-  return { sourceTable, recordId, recordVersion: num(row.record_version), updatedAt: iso(row.updated_at) };
+  return { sourceTable, recordId, dataMode: row.data_mode === "synthetic" ? "synthetic" : "live",
+    ...(row.source_system ? { sourceSystem: String(row.source_system) } : {}), recordVersion: num(row.record_version), updatedAt: iso(row.updated_at) };
 }
 
 /**
@@ -30,9 +32,30 @@ function meta(row: SqlRow, sourceTable: string, recordId: string): RecordMeta {
 export class PostgresBusinessRecordReader implements BusinessRecordReader {
   constructor(private readonly q: SqlQueryable) {}
 
+  async alternateLines(tenantId: string, search: SupplySearch) {
+    const rows = await this.q.query(
+      `select l.*, to_char(l.promised_date, 'YYYY-MM-DD') as promised, s.id as supplier_id, s.name as supplier_name
+       from purchase_order_lines l
+       join purchase_orders p on p.tenant_id=l.tenant_id and p.id=l.purchase_order_id
+       join suppliers s on s.tenant_id=p.tenant_id and s.id=p.supplier_id
+       where l.tenant_id=$1 and l.material_id=$2 and l.destination_location_id=$3
+         and p.data_mode=l.data_mode and s.data_mode=l.data_mode and p.supplier_id<>$4 and p.status='open' and l.quantity>0 and l.promised_date between $5 and $6
+         and not exists (select 1 from shipments sh where sh.tenant_id=p.tenant_id and sh.purchase_order_id=p.id
+           and (sh.status in ('delivered','cancelled','delayed') or sh.eta>$6))
+       order by l.promised_date, l.purchase_order_id, l.line_no limit ${LIMIT}`,
+      [tenantId, search.materialId, search.locationId, search.excludeSupplier, search.today, search.deadline],
+    );
+    return rows.map((l) => supplyLineSchema.parse({
+      meta: meta(l, "purchase_order_lines", `${String(l.purchase_order_id)}/${String(l.line_no)}`),
+      purchaseOrderId: l.purchase_order_id, lineNo: num(l.line_no), materialId: l.material_id,
+      quantity: num(l.quantity), unit: l.unit, promisedDate: l.promised, destinationLocationId: l.destination_location_id,
+      supplierId: l.supplier_id, supplierName: l.supplier_name,
+    }));
+  }
+
   async purchaseOrder(tenantId: string, id: string) {
     const rows = await this.q.query(
-      `select po.id, po.supplier_id, s.name as supplier_name, po.status, po.record_version, po.updated_at
+      `select po.id, po.supplier_id, s.name as supplier_name, po.status, po.record_version, po.updated_at, po.source_system, po.data_mode
          from purchase_orders po
          join suppliers s on s.tenant_id = po.tenant_id and s.id = po.supplier_id
         where po.tenant_id = $1 and po.id = $2`,
@@ -42,7 +65,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
     if (!po) return null;
     const lines = await this.q.query(
       `select purchase_order_id, line_no, material_id, quantity, unit, to_char(promised_date, 'YYYY-MM-DD') as promised_date,
-              destination_location_id, record_version, updated_at
+              destination_location_id, record_version, updated_at, source_system, data_mode
          from purchase_order_lines where tenant_id = $1 and purchase_order_id = $2 order by line_no limit ${LIMIT}`,
       [tenantId, id],
     );
@@ -69,7 +92,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
 
   async material(tenantId: string, id: string) {
     const rows = await this.q.query(
-      "select id, description, variant, base_unit, record_version, updated_at from materials where tenant_id = $1 and id = $2",
+      "select id, description, variant, base_unit, record_version, updated_at, source_system, data_mode from materials where tenant_id = $1 and id = $2",
       [tenantId, id],
     );
     const m = rows[0];
@@ -81,7 +104,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
   private async balances(tenantId: string, where: string, value: string) {
     const rows = await this.q.query(
       `select b.id, b.material_id, b.location_id, l.name as location_name, b.lot, b.on_hand, b.unit, b.quality_status,
-              b.counted_at, b.record_version, b.updated_at
+              b.counted_at, b.record_version, b.updated_at, b.source_system, b.data_mode
          from inventory_balances b
          join locations l on l.tenant_id = b.tenant_id and l.id = b.location_id
         where b.tenant_id = $1 and ${where} = $2 order by b.id limit ${LIMIT}`,
@@ -113,7 +136,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
 
   async reservations(tenantId: string, materialId: string, locationId: string) {
     const rows = await this.q.query(
-      `select id, material_id, location_id, production_order_id, quantity, unit, record_version, updated_at
+      `select id, material_id, location_id, production_order_id, quantity, unit, record_version, updated_at, data_mode
          from inventory_reservations where tenant_id = $1 and material_id = $2 and location_id = $3 order by id limit ${LIMIT}`,
       [tenantId, materialId, locationId],
     );
@@ -133,7 +156,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
   async requirements(tenantId: string, materialId: string, window: { from: string; to: string }) {
     const rows = await this.q.query(
       `select r.production_order_id, r.material_id, r.quantity, r.unit, to_char(r.required_by, 'YYYY-MM-DD') as required_by,
-              p.location_id, p.status as order_status, r.record_version, r.updated_at
+              p.location_id, p.status as order_status, r.record_version, r.updated_at, r.data_mode
          from production_requirements r
          join production_orders p on p.tenant_id = r.tenant_id and p.id = r.production_order_id
         where r.tenant_id = $1 and r.material_id = $2 and r.required_by between $3::date and $4::date
@@ -157,7 +180,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
 
   private async shipments(tenantId: string, where: string, value: string) {
     const rows = await this.q.query(
-      `select id, purchase_order_id, status, to_char(eta, 'YYYY-MM-DD') as eta, quantity, unit, record_version, updated_at
+      `select id, purchase_order_id, status, to_char(eta, 'YYYY-MM-DD') as eta, quantity, unit, record_version, updated_at, data_mode
          from shipments where tenant_id = $1 and ${where} = $2 order by id limit ${LIMIT}`,
       [tenantId, value],
     );

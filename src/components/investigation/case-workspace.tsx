@@ -14,6 +14,7 @@ import { AuditHistory } from "./audit-history";
 import { CaseHeader } from "./case-header";
 import { CaseSection } from "./case-section";
 import { CaseTimeline } from "./case-timeline";
+import { DecisionBrief } from "./decision-brief";
 import { EntityChain } from "./entity-chain";
 import { EvidenceList } from "./evidence-list";
 import { EvidenceTitles } from "./evidence-ref";
@@ -58,6 +59,7 @@ export function CaseWorkspace({
   return (
     <EvidenceTitles.Provider value={titles}>
       <div className="investigation-page type-comfortable">
+        <DecisionBrief detail={detail} onOpen={setOpenEvidenceId} />
         {request ? (
           <section aria-label="Question for your team">
             <InformationRequestCard request={request} role={role} persisted={persisted} showCaseLink={false} plain />
@@ -69,7 +71,7 @@ export function CaseWorkspace({
             c={c}
             deliveryRisk={detail.deliveryRisk ?? null}
             detailAvailable={detailAvailable}
-            onOpenTab={(tab) => setCenterTab(tab === "actions" ? "activity" : tab)}
+            onOpenTab={(tab) => setCenterTab(tab)}
             actions={persisted && operator?.enabled ? <OperatorAction kind="rerun" id={c.id} availability={operator} /> : null}
           />
 
@@ -125,7 +127,7 @@ export function CaseWorkspace({
                   <CaseSection id="actions" title="Recommended actions" icon={ClipboardList}>
                     <div className="space-y-3">
                       {detail.actions.length === 0 ? (
-                        <p className="text-sm leading-6 text-muted-foreground">No action is recommended yet.</p>
+                        <p className="text-sm leading-6 text-muted-foreground">{detail.decision ? "No action has been submitted for approval." : "No action is recommended yet."}</p>
                       ) : (
                         detail.actions.map((a) => (
                           <ProposedActionCard
@@ -189,7 +191,7 @@ export function CaseWorkspace({
                   {detailAvailable ? (
                     <div className="space-y-3">
                       {detail.actions.length === 0 ? (
-                        <p className="text-sm leading-6 text-muted-foreground">No action is recommended yet.</p>
+                        <p className="text-sm leading-6 text-muted-foreground">{detail.decision ? "No action has been submitted for approval." : "No action is recommended yet."}</p>
                       ) : (
                         detail.actions.map((a) => (
                           <ProposedActionCard

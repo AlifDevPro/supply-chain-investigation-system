@@ -79,9 +79,9 @@ export interface SyncDeps extends ConnectionServiceDeps {
   pipeline: PipelineDeps & { investigation: InvestigationDeps };
   /**
    * AI relevance classifier forwarded to the Gmail adapter's inbox filter. When absent the adapter falls
-   * back to the static regex check. Same signature as `SyncContext.classifier`.
+   * back to the static regex check. Bound to the connection tenant at sync time.
    */
-  classifier?: (text: string) => Promise<boolean | null>;
+  classifier?: (text: string, tenantId: string) => Promise<boolean | null>;
 }
 
 const nowOf = (deps: { now?: () => Date }) => (deps.now ? deps.now() : new Date());
@@ -446,7 +446,7 @@ export async function syncConnection(
       now: startedAt,
       connection: row,
       previousPurchaseOrder: (id) => deps.reader.purchaseOrder(row.tenantId, id),
-      classifier: deps.classifier,
+      classifier: deps.classifier ? (text) => deps.classifier!(text, row.tenantId) : undefined,
     });
 
     let upserted = { inserted: 0, updated: 0, unchanged: 0 };

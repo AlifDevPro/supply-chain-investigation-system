@@ -74,6 +74,7 @@ export interface StoredRun {
   claims: Claim[];
   unknowns: UnknownItem[];
   conflicts: Conflict[];
+  decision?: import("@/lib/domain/decision").Decision;
   shortage: ImpactCalculationResult | null;
   deliveryRisk: DeliveryRiskResult | null;
 }

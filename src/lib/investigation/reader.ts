@@ -1,3 +1,4 @@
+import { type SupplySearch, type SupplyLine } from "@/lib/investigation/records";
 import {
   MAX_ROWS_PER_CALL,
   type InventoryBalanceRecord,
@@ -14,6 +15,7 @@ import {
  * query itself and return at most MAX_ROWS_PER_CALL + 1 rows (the extra row only signals truncation).
  */
 export interface BusinessRecordReader {
+  alternateLines?(tenantId: string, search: SupplySearch): Promise<SupplyLine[]>;
   purchaseOrder(tenantId: string, purchaseOrderId: string): Promise<PurchaseOrderRecord | null>;
   material(tenantId: string, materialId: string): Promise<MaterialRecord | null>;
   inventory(tenantId: string, materialId: string): Promise<InventoryBalanceRecord[]>;
@@ -81,6 +83,10 @@ export class BoundedReader {
     return kept;
   }
 
+  alternateLines(search: SupplySearch) {
+    const lookup = this.inner.alternateLines;
+    return lookup ? this.many("alternateLines", () => lookup.call(this.inner, this.tenantId, search)) : null;
+  }
   purchaseOrder(id: string) {
     return this.one("purchaseOrder", () => this.inner.purchaseOrder(this.tenantId, id));
   }

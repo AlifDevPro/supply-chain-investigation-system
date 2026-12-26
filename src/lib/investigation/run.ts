@@ -10,6 +10,7 @@ import {
 } from "@/lib/store/investigation-types";
 import type { EventDraft, SignalRepository, StoredSignal } from "@/lib/store/types";
 import { UniqueViolationError } from "@/lib/store/types";
+import { summarizeDecision } from "./decision";
 import { decideCase, type CaseDecision } from "./case-rules";
 import { investigateSignals, RULE_VERSIONS, type InvestigationResult } from "./investigate";
 import type { ExtractionDeps } from "./extraction";
@@ -131,6 +132,7 @@ function buildRun(tenantId: string, plan: Plan, trigger: RunTrigger, triggerSign
     claims: result.analysis.claims,
     unknowns: result.analysis.unknowns,
     conflicts: result.analysis.conflicts,
+    decision: result.decision,
     shortage: result.analysis.shortage,
     deliveryRisk: result.analysis.deliveryRisk,
   };
@@ -293,6 +295,7 @@ async function persistAttempt(
     await recordFailure(deps, tenantId, plan.existing ? plan.caseId : null, { id: input.signal?.id ?? null, correlationId }, input.actor, errorClass, clock, clock.monotonicMs() - startMs);
     return { status: "failed", caseId: plan.existing ? plan.caseId : null, runId: null, detail: errorClass };
   }
+  result.decision = await summarizeDecision(result.decision, result.analysis, tenantId, deps.extraction);
   const finishedAt = clock.now();
   const trigger: RunTrigger = decision.action === "attach" && input.trigger === "signal" ? "related_signal" : input.trigger;
   const run = buildRun(tenantId, plan, trigger, input.signal?.id ?? null, result, startedAt, finishedAt);

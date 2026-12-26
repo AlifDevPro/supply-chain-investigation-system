@@ -47,7 +47,7 @@ export const INSPECTED_TABLES = [
   "claims", "unknowns", "conflicts", "impact_calculations", "ai_extractions",
   "users", "review_decisions", "proposed_actions", "action_approvals", "action_executions", "outcome_observations",
   "tool_calls", "connector_runs", "api_keys", "integration_connections", "invitations", "organization_oauth_clients",
-  "organization_ai_settings", "ai_queries",
+  "organization_ai_settings", "ai_queries", "docs_publications",
 ] as const;
 
 export const emptyCatalog = (): CatalogSnapshot => ({

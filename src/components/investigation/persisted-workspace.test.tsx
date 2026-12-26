@@ -33,7 +33,8 @@ describe("investigation workspace: persisted case", () => {
   it("shows the provisional shortage, the delivery risk and the run history", async () => {
     const user = userEvent.setup();
     render(<CaseWorkspace detail={navy} operator={{ enabled: false, reason: "Operator actions are turned off." }} />);
-    expect(screen.getByText(/No action is recommended yet/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Recommended next step" })).toHaveTextContent(/split delivery of 5,700 m/);
+    expect(screen.getByText(/No action has been submitted/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /re-run investigation/i })).toBeNull();
     await user.click(screen.getByRole("tab", { name: "Impact" }));
     expect(screen.getByTestId("impact-result")).toHaveTextContent("5,700 m");

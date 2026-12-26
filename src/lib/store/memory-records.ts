@@ -1,3 +1,4 @@
+import { type SupplySearch } from "@/lib/investigation/records";
 import type { BusinessRecordReader } from "@/lib/investigation/reader";
 import {
   MAX_ROWS_PER_CALL,
@@ -10,6 +11,7 @@ import { emptyDataset, type BusinessDataset, type BusinessRecordWriter, type Ups
 import { CATALOG_ROW_LIMIT, emptyCatalog, type BusinessRecordCatalog, type CatalogSnapshot } from "./catalog-types";
 
 interface TenantData {
+  synthetic?: boolean;
   dataset: BusinessDataset;
   updatedAt: string;
 }
@@ -24,7 +26,7 @@ export class InMemoryBusinessRecordReader implements BusinessRecordReader, Busin
   private readonly tenants = new Map<string, TenantData>();
 
   load(tenantId: string, dataset: BusinessDataset, updatedAt: string): void {
-    this.tenants.set(tenantId, { dataset: structuredClone(dataset), updatedAt });
+    this.tenants.set(tenantId, { dataset: structuredClone(dataset), updatedAt, synthetic: true });
   }
 
   /** Merges rows by key (same semantics as the Postgres upsert with refresh). */
@@ -70,7 +72,7 @@ export class InMemoryBusinessRecordReader implements BusinessRecordReader, Busin
   }
 
   private meta(t: TenantData, sourceTable: string, recordId: string): RecordMeta {
-    return { sourceTable, recordId, recordVersion: 1, updatedAt: t.updatedAt };
+    return { sourceTable, recordId, ...(t.synthetic ? { dataMode: "synthetic" as const } : {}), recordVersion: 1, updatedAt: t.updatedAt };
   }
 
   private balance(t: TenantData, b: BusinessDataset["balances"][number]): InventoryBalanceRecord {
@@ -90,6 +92,24 @@ export class InMemoryBusinessRecordReader implements BusinessRecordReader, Busin
 
   private shipmentRecord(t: TenantData, s: BusinessDataset["shipments"][number]): ShipmentRecord {
     return { meta: this.meta(t, "shipments", s.id), ...structuredClone(s) };
+  }
+
+  async alternateLines(tenantId: string, search: SupplySearch) {
+    const t = this.data(tenantId);
+    if (!t) return [];
+    const d = t.dataset;
+    return d.poLines.flatMap((line) => {
+      if (line.materialId !== search.materialId || line.destinationLocationId !== search.locationId ||
+          line.promisedDate < search.today || line.promisedDate > search.deadline || line.quantity <= 0) return [];
+      const po = d.purchaseOrders.find((p) => p.id === line.purchaseOrderId);
+      if (!po || po.status !== "open" || po.supplierId === search.excludeSupplier ||
+          d.shipments.some((s) => s.purchaseOrderId === po.id &&
+            (s.status === "delivered" || s.status === "cancelled" || s.status === "delayed" || (s.eta && s.eta > search.deadline)))) return [];
+      const supplier = d.suppliers.find((s) => s.id === po.supplierId);
+      return supplier ? [{ ...line, supplierId: supplier.id, supplierName: supplier.name,
+        meta: this.meta(t, "purchase_order_lines", `${po.id}/${line.lineNo}`) }] : [];
+    }).sort((a,b) => a.promisedDate.localeCompare(b.promisedDate) ||
+      a.purchaseOrderId.localeCompare(b.purchaseOrderId) || a.lineNo - b.lineNo).slice(0, LIMIT);
   }
 
   async purchaseOrder(tenantId: string, id: string) {

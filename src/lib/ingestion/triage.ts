@@ -36,6 +36,11 @@ function textOf(signal: NormalizedSignal): string {
 }
 
 export function hasDisruptionLanguage(signal: NormalizedSignal): boolean {
+  if (signal.sourceType === "erp_purchase_order") {
+    if (/\bcancell?ed\b/i.test(signal.label)) return true;
+    const change = signal.label.match(/delivery date changed (\d{4}-\d{2}-\d{2}) → (\d{4}-\d{2}-\d{2})/i);
+    if (change && change[2]! > change[1]!) return true;
+  }
   return DISRUPTION.test(textOf(signal));
 }
 

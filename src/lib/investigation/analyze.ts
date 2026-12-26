@@ -25,7 +25,6 @@ export const INVENTORY_STALE_AFTER_HOURS = 24;
 /** Without an expected arrival date, requirements due within this many days are used for the shortage. */
 export const SHORTAGE_HORIZON_DAYS = 14;
 
-const SOURCE_SYSTEM = "Synthetic ERP (Supabase)";
 const MAX_SIGNAL_EVIDENCE = 5;
 const MAX_REQUIREMENT_CLAIMS = 5;
 
@@ -67,9 +66,9 @@ export function analyzeCase(input: AnalysisInput): Analysis {
   const conflicts: Conflict[] = [];
   const dateConflicts: string[] = [];
 
-  const addEvidence = (e: Omit<EvidenceItem, "id" | "caseId" | "dataMode" | "observedAt"> & { observedAt?: string }): string => {
+  const addEvidence = (e: Omit<EvidenceItem, "id" | "caseId" | "dataMode" | "observedAt"> & { observedAt?: string; dataMode?: EvidenceItem["dataMode"] }): string => {
     const id = `${runId}-E${evidence.length + 1}`;
-    evidence.push({ ...e, id, caseId, observedAt: e.observedAt ?? nowIso, excerpt: clip(e.excerpt), dataMode: "live" });
+    evidence.push({ ...e, id, caseId, observedAt: e.observedAt ?? nowIso, excerpt: clip(e.excerpt), dataMode: e.dataMode ?? "live" });
     return id;
   };
   const addClaim = (statement: string, state: ClaimState, basis: string, evidenceIds: string[]) => {
@@ -96,7 +95,8 @@ export function analyzeCase(input: AnalysisInput): Analysis {
     status: ClaimState = "verified",
   ) =>
     addEvidence({
-      sourceSystem: SOURCE_SYSTEM,
+      dataMode: meta.dataMode,
+      sourceSystem: meta.sourceSystem ?? (meta.dataMode === "synthetic" ? "Synthetic business records" : "Business records"),
       sourceType,
       sourceTable: meta.sourceTable,
       sourceRecordId: meta.recordId,
@@ -115,6 +115,7 @@ export function analyzeCase(input: AnalysisInput): Analysis {
     const n = s.normalized;
     const id = addEvidence({
       sourceSystem: s.sourceSystem,
+      dataMode: n.dataMode,
       sourceType: s.sourceType,
       sourceTable: "signals",
       sourceRecordId: s.sourceRecordId ?? s.id,
@@ -173,7 +174,7 @@ export function analyzeCase(input: AnalysisInput): Analysis {
   const po = r.purchaseOrder;
   if (po && !po.found) {
     addUnknown(
-      `Purchase order ${po.key} was not found in the synthetic ERP records searched for this tenant`,
+      `Purchase order ${po.key} was not found in the purchase orders searched for this organization`,
       "Without the order line, the promised date and ordered quantity cannot be confirmed.",
       `Confirm the purchase-order number ${po.key} with procurement.`,
     );
@@ -244,7 +245,7 @@ export function analyzeCase(input: AnalysisInput): Analysis {
   const shipments = r.shipment?.record ? [r.shipment.record, ...r.shipments.filter((s) => s.id !== r.shipment?.record?.id)] : r.shipments;
   if (r.shipment && !r.shipment.found) {
     addUnknown(
-      `Shipment ${r.shipment.key} was not found in the synthetic shipment records searched for this tenant`,
+      `Shipment ${r.shipment.key} was not found in the shipment records searched for this organization`,
       "The carrier status and ETA cannot be confirmed.",
       `Check the shipment number ${r.shipment.key} with logistics.`,
     );
@@ -293,7 +294,7 @@ export function analyzeCase(input: AnalysisInput): Analysis {
   // ---- Material ----------------------------------------------------------------------------------------
   if (r.material && !r.material.found) {
     addUnknown(
-      `Material ${r.material.key} was not found in the synthetic material master searched for this tenant`,
+      `Material ${r.material.key} was not found in the material records searched for this organization`,
       "Without the material record the specification and unit cannot be confirmed.",
       `Confirm the material code ${r.material.key}.`,
     );

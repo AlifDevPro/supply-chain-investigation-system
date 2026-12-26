@@ -163,3 +163,15 @@ npm run db:investigate -- --backfill   # investigate stored signals without a ca
 - No recalculation is triggered when business records change; use Re-run or the backfill.
 - Operator open/re-run still requires `ENABLE_OPERATOR_ACTIONS` and a signed-in session.
 - Pages show a snapshot at load time; there is no live push.
+
+## Decision brief for new runs
+
+Apply migration 0015 before deploying. The latest run supplies the advisory panel. Previous runs have no brief until a new investigation runs. Open the evidence disclosure to inspect the case summary, selected claims, their states and source records. Approved, executing and closed cases do not show the brief as a current action.
+
+For a positive deficit the bounded reader searches the same tenant for open orders from other suppliers, matching material ID, destination and compatible units. The search starts today in UTC and ends at the earliest production need date. Overdue requirements require replanning. Orders with a recorded delayed, delivered, cancelled or late-arriving shipment are excluded. A PO with several possible matching lines, a lot-specific case or incomplete initial retrieval requires reconciliation. Missing production demand permits supplier leads up to the original line's recorded promise date only. Coverage and production deadline stay unknown.
+
+Each order line is a separate scenario. Potential coverage is the lesser of the converted line quantity and the deficit. Residual demand is the deficit less coverage. Round to three decimals in the shortage unit. Rank by least residual demand and then earliest promise, showing up to three of the first 20 matching lines. Keep the original impact unchanged. Verify quality, allocation, supplier eligibility, ETA and cost before requesting approval. The Zoho connector supplies purchase orders and balances but does not supply production requirements.
+
+The optional decision-summary.v1 call sees at most 12 claim excerpts and eight missing facts. Strict validation permits one or two claim indices and one gap index, or -1 when there are no gaps. The model can prioritize an existing retrieval suggestion when no conflict or positive shortage takes priority. No model-written facts, supplier names, quantities or actions enter the decision. A failed request keeps rule guidance. Remote use requires organization opt-in.
+
+Gmail inbox screening uses supply-relevance.v2 for ambiguous messages. Explicit order references, quantities and disruption cues go to normal triage. Custom labels bypass inbox screening. Remote calls require the connection tenant's opt-in before sending even a subject. Disabled screening uses local rules. A configured classifier failure stops that sync before cursor advancement so it can retry. A positive classification allows ingestion, with uncertain signals still held for review.

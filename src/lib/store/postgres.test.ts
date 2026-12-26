@@ -100,7 +100,11 @@ describe("business records (PGlite)", () => {
     const mem = new InMemoryBusinessRecordReader();
     mem.load(TENANT_A, syntheticBusinessDataset(SEEDED_AT), SEEDED_AT.toISOString());
     const window = { from: "2026-10-01", to: "2026-12-31" };
+    const search = { materialId: "NV-4410", locationId: "FAC-1", excludeSupplier: "SUP-101", today: window.from, deadline: window.to };
+    expect(await pg.alternateLines(TENANT_A, search)).toHaveLength(1);
+    expect(await pg.alternateLines("other", search)).toEqual([]);
     for (const [a, b] of [
+      [pg.alternateLines(TENANT_A, search), mem.alternateLines(TENANT_A, search)],
       [pg.purchaseOrder(TENANT_A, "PO-77410"), mem.purchaseOrder(TENANT_A, "PO-77410")],
       [pg.material(TENANT_A, "WL-0420"), mem.material(TENANT_A, "WL-0420")],
       [pg.inventory(TENANT_A, "LN-2210"), mem.inventory(TENANT_A, "LN-2210")],
@@ -224,7 +228,7 @@ describe("migrations and database guarantees (PGlite)", () => {
     expect(tables.map((t) => t.relname)).toEqual(
       [
         "action_approvals", "action_executions", "ai_extractions", "ai_queries", "api_keys", "case_signals", "cases", "claims", "conflicts",
-        "connector_runs", "evidence_items", "impact_calculations", "information_requests", "integration_connections", "inventory_balances", "inventory_reservations",
+        "connector_runs", "docs_publications", "evidence_items", "impact_calculations", "information_requests", "integration_connections", "inventory_balances", "inventory_reservations",
         "investigation_runs", "invitations", "locations", "materials", "organization_ai_settings", "organization_oauth_clients", "outcome_observations", "production_orders", "production_requirements",
         "proposed_actions", "purchase_order_lines", "purchase_orders", "review_decisions", "shipments", "signal_events",
         "signals", "suppliers", "tenants", "tool_calls", "unknowns", "users",
