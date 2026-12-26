@@ -21,13 +21,18 @@ Two places, both after the existing deterministic steps have run:
 | --- | --- | --- |
 | `purchase_order_missing` | No linked signal names a purchase order and none was found through a shipment | Purchase-order number |
 | `purchase_order_not_found` | The referenced purchase order was not found in the records searched for this tenant | The correct number (the question names the one not found) |
-| `supplier_unknown` | The purchase order is missing or not found, so the supplier cannot be identified, and no team answer is newer than the latest report | Supplier name |
+| `supplier_unknown` | The purchase order is missing or not found, the sender did not uniquely match a Zoho vendor contact, and no team answer is newer than the latest report | Supplier name |
 | `material_unknown` | The referenced material is not in the material master, or the order was found but no line/material could be chosen | Material code |
 | `quantity_missing` | The report talks about a disruption, no signal states a quantity and no order line confirms one | Quantity and unit |
 | `relevance_unclear` | A held supplier email, no records were retrieved, no team answer, and no report speaks of a disruption | What happened (free-text note); the team can also mark it **Not supply-related** |
 | `delay_unconfirmed` | The latest report uses tentative wording ("possible", "may", "unconfirmed", ...) and no team answer is newer | Whether the supplier confirmed it |
 
 At most 5 questions per request. "Not found" always means not found in the records searched for this tenant.
+
+For Gmail messages, a unique exact sender-address match against a tenant's synced Zoho vendor contacts supplies
+the supplier identity automatically. The address itself is not retained in business records. Once a message is
+ingested, the normal investigation run retrieves its referenced records and re-evaluates gaps; it asks only for
+facts that remain unavailable or unconfirmed.
 
 ## Wording: `info-questions.v1` (AI)
 
@@ -60,8 +65,9 @@ action `submitInformationAnswer`:
 
 1. Validates the form with `informationAnswerSchema` (codes: letters, digits, dashes; positive quantities with
    a supported unit; at least one value). Rate limited with the operator limiter.
-2. Claims the request (`open` → `answered`, conditional update). A second answer is refused.
-3. Stores the answer as a new signal through the normal ingestion pipeline: `sourceType: manual_report`,
+2. Saves the answer and claims the request (`open` → `answered`, conditional update). The UI confirms this save
+   as soon as the durable request update completes; a second answer is refused.
+3. In a Next.js `after()` task, stores the answer as a new signal through the normal ingestion pipeline: `sourceType: manual_report`,
    `sourceSystem: information-request`, `sourceRecordId: <request id>`, purchase order and material as
    references, the quantity, and a short excerpt (supplier, confirmation, note). It is evidence of what the team
    member reported, shown as **reported**, never verified.
@@ -69,7 +75,8 @@ action `submitInformationAnswer`:
 5. Links the answer signal to the case (`link_reason = information_answer`) and re-runs the investigation, so
    retrieval, conflicts and the shortage and delivery-risk calculations use the new references. The run
    re-evaluates the gaps and may ask a narrower follow-up question.
-6. Writes `information.provided`.
+6. Writes `information.provided` and refreshes the review, case and Live Activity views. The user can leave the page
+   while this work continues; Live Activity shows the actual persisted processing events.
 
 ### Not supply-related
 

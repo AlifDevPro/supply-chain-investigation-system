@@ -13,6 +13,7 @@ import {
   type RecordMeta,
 } from "@/lib/investigation/records";
 import type { BusinessDataset, BusinessRecordWriter } from "@/lib/store/business-dataset";
+import { supplierEmailHash } from "@/lib/integrations/email-match";
 
 const LIMIT = MAX_ROWS_PER_CALL + 1;
 const iso = (value: unknown): string => (value instanceof Date ? value : new Date(String(value))).toISOString();
@@ -32,13 +33,23 @@ function meta(row: SqlRow, sourceTable: string, recordId: string): RecordMeta {
 export class PostgresBusinessRecordReader implements BusinessRecordReader {
   constructor(private readonly q: SqlQueryable) {}
 
+  async supplierByEmail(tenantId: string, email: string) {
+    const hash = supplierEmailHash(email);
+    if (!hash) return null;
+    const rows = await this.q.query(
+      "select id, name from suppliers where tenant_id = $1 and email_hashes @> array[$2]::text[] limit 2",
+      [tenantId, hash],
+    );
+    return rows.length === 1 ? { id: String(rows[0]!.id), name: String(rows[0]!.name) } : null;
+  }
+
   async alternateLines(tenantId: string, search: SupplySearch) {
     const rows = await this.q.query(
       `select l.*, to_char(l.promised_date, 'YYYY-MM-DD') as promised, s.id as supplier_id, s.name as supplier_name
        from purchase_order_lines l
        join purchase_orders p on p.tenant_id=l.tenant_id and p.id=l.purchase_order_id
        join suppliers s on s.tenant_id=p.tenant_id and s.id=p.supplier_id
-       where l.tenant_id=$1 and l.material_id=$2 and l.destination_location_id=$3
+       where l.tenant_id=$1 and l.material_id=$2 and l.destination_location_id=$3 and l.unit is not null
          and p.data_mode=l.data_mode and s.data_mode=l.data_mode and p.supplier_id<>$4 and p.status='open' and l.quantity>0 and l.promised_date between $5 and $6
          and not exists (select 1 from shipments sh where sh.tenant_id=p.tenant_id and sh.purchase_order_id=p.id
            and (sh.status in ('delivered','cancelled','delayed') or sh.eta>$6))
@@ -48,7 +59,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
     return rows.map((l) => supplyLineSchema.parse({
       meta: meta(l, "purchase_order_lines", `${String(l.purchase_order_id)}/${String(l.line_no)}`),
       purchaseOrderId: l.purchase_order_id, lineNo: num(l.line_no), materialId: l.material_id,
-      quantity: num(l.quantity), unit: l.unit, promisedDate: l.promised, destinationLocationId: l.destination_location_id,
+      quantity: num(l.quantity), unit: l.unit, reportedUnit: l.reported_unit, promisedDate: l.promised, destinationLocationId: l.destination_location_id,
       supplierId: l.supplier_id, supplierName: l.supplier_name,
     }));
   }
@@ -64,7 +75,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
     const po = rows[0];
     if (!po) return null;
     const lines = await this.q.query(
-      `select purchase_order_id, line_no, material_id, quantity, unit, to_char(promised_date, 'YYYY-MM-DD') as promised_date,
+      `select purchase_order_id, line_no, material_id, quantity, unit, reported_unit, to_char(promised_date, 'YYYY-MM-DD') as promised_date,
               destination_location_id, record_version, updated_at, source_system, data_mode
          from purchase_order_lines where tenant_id = $1 and purchase_order_id = $2 order by line_no limit ${LIMIT}`,
       [tenantId, id],
@@ -83,6 +94,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
           materialId: l.material_id,
           quantity: num(l.quantity),
           unit: l.unit,
+          reportedUnit: l.reported_unit,
           promisedDate: l.promised_date,
           destinationLocationId: l.destination_location_id,
         }),
@@ -97,7 +109,7 @@ export class PostgresBusinessRecordReader implements BusinessRecordReader {
     );
     const m = rows[0];
     return m
-      ? materialRecordSchema.parse({ meta: meta(m, "materials", String(m.id)), id: m.id, description: m.description, variant: m.variant, baseUnit: m.base_unit })
+      ? materialRecordSchema.parse({ meta: meta(m, "materials", String(m.id)), id: m.id, description: m.description, variant: m.variant, baseUnit: m.base_unit ?? null })
       : null;
   }
 
@@ -217,7 +229,7 @@ interface TableSpec {
 
 function specs(d: BusinessDataset): TableSpec[] {
   return [
-    { table: "suppliers", provenance: true, keys: ["id"], columns: [["id", "text"], ["name", "text"]], rows: d.suppliers },
+    { table: "suppliers", provenance: true, keys: ["id"], columns: [["id", "text"], ["name", "text"], ["email_hashes", "text[]"]], rows: d.suppliers.map((s) => ({ id: s.id, name: s.name, email_hashes: s.emailHashes ?? [] })) },
     {
       table: "materials", provenance: true, keys: ["id"],
       columns: [["id", "text"], ["description", "text"], ["variant", "text"], ["base_unit", "text"]],
@@ -231,10 +243,10 @@ function specs(d: BusinessDataset): TableSpec[] {
     {
       table: "purchase_order_lines", provenance: true, keys: ["purchase_order_id", "line_no"],
       columns: [["purchase_order_id", "text"], ["line_no", "integer"], ["material_id", "text"], ["quantity", "numeric"],
-        ["unit", "text"], ["promised_date", "date"], ["destination_location_id", "text"]],
+        ["unit", "text"], ["reported_unit", "text"], ["promised_date", "date"], ["destination_location_id", "text"]],
       rows: d.poLines.map((l) => ({
         purchase_order_id: l.purchaseOrderId, line_no: l.lineNo, material_id: l.materialId, quantity: l.quantity,
-        unit: l.unit, promised_date: l.promisedDate, destination_location_id: l.destinationLocationId,
+        unit: l.unit, reported_unit: l.reportedUnit ?? null, promised_date: l.promisedDate, destination_location_id: l.destinationLocationId,
       })),
     },
     {

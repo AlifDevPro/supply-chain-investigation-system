@@ -122,7 +122,13 @@ export function informationGaps(signals: readonly CaseSignal[], retrieved: Retri
   if (poNotFound) out.push(gap("purchase_order_not_found", po.key));
   else if (poMissing) out.push(gap("purchase_order_missing"));
 
-  if ((poNotFound || poMissing) && !answered) out.push(gap("supplier_unknown"));
+  if (!answered && po?.record && refs.supplier && po.record.supplierId !== refs.supplier) {
+    out.push({
+      ...gap("supplier_unknown", po.key),
+      question: `The sender matches Zoho vendor ${refs.supplier}, but ${po.record.id} belongs to ${po.record.supplierName}. Is this the correct purchase order?`,
+      why: "The sender's vendor record and the purchase-order supplier do not match.",
+    });
+  } else if ((poNotFound || poMissing) && !refs.supplier && !answered) out.push(gap("supplier_unknown"));
 
   if (retrieved) {
     if (retrieved.material && !retrieved.material.found) out.push(gap("material_unknown", retrieved.material.key));

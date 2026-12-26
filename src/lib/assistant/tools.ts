@@ -4,6 +4,8 @@ import { computeOverviewMetrics, stageDistribution } from "@/lib/derive";
 import { buildReviewQueue } from "@/lib/derive/review-queue";
 import { caseStateSchema, severitySchema, triageOutcomeSchema, type InvestigationCase } from "@/lib/domain";
 import type { BusinessRecordReader } from "@/lib/investigation/reader";
+import type { InventoryBalanceRecord, PurchaseOrderRecord, RequirementRecord, ReservationRecord, ShipmentRecord } from "@/lib/investigation/records";
+import { invokeTool, type McpHostDeps } from "@/lib/mcp/host";
 import { toolInputSchemas } from "@/lib/mcp/tools";
 import type { GovernanceRepository } from "@/lib/store/governance-types";
 import type { InvestigationRepository } from "@/lib/store/investigation-types";
@@ -22,6 +24,13 @@ export interface AssistantToolDeps {
   signals: Pick<SignalRepository, "listSignals">;
   governance: Pick<GovernanceRepository, "closedSignalIds">;
   now: Date;
+  mcp: McpHostDeps;
+  actorId: string;
+}
+
+async function mcpResult<T>(deps: AssistantToolDeps, name: string, args: Record<string, unknown>): Promise<T> {
+  const result = await invokeTool(deps.mcp, name, args, { kind: "session", id: deps.actorId });
+  return result.result as T;
 }
 
 export type DatasetDraft = Omit<Dataset, "id">;
@@ -276,7 +285,7 @@ const TOOLS = [
     parameters: stringArgs("purchaseOrderId"),
     args: toolInputSchemas.get_purchase_order.strict(),
     async run(args, deps) {
-      const po = await deps.reader.purchaseOrder(deps.tenantId, args.purchaseOrderId);
+      const po = await mcpResult<PurchaseOrderRecord | null>(deps, "get_purchase_order", args);
       const { rows, truncated } = capRows(po?.lines ?? []);
       return {
         tool: "",
@@ -293,7 +302,7 @@ const TOOLS = [
           line: l.lineNo,
           materialId: l.materialId,
           quantity: l.quantity,
-          unit: l.unit,
+          unit: l.unit ?? l.reportedUnit ?? "Unit unknown",
           promisedDate: l.promisedDate,
           destination: l.destinationLocationId,
         })),
@@ -308,7 +317,7 @@ const TOOLS = [
     parameters: stringArgs("purchaseOrderId"),
     args: toolInputSchemas.get_shipments_for_po.strict(),
     async run(args, deps) {
-      return shipmentsDataset(`Shipments for ${args.purchaseOrderId}`, await deps.reader.shipmentsForPurchaseOrder(deps.tenantId, args.purchaseOrderId));
+      return shipmentsDataset(`Shipments for ${args.purchaseOrderId}`, await mcpResult<ShipmentRecord[]>(deps, "get_shipments_for_po", args));
     },
   } satisfies ToolDef<{ purchaseOrderId: string }>,
   {
@@ -317,7 +326,7 @@ const TOOLS = [
     parameters: stringArgs("shipmentId"),
     args: toolInputSchemas.get_shipment.strict(),
     async run(args, deps) {
-      const s = await deps.reader.shipment(deps.tenantId, args.shipmentId);
+      const s = await mcpResult<ShipmentRecord | null>(deps, "get_shipment", args);
       return shipmentsDataset(s ? `Shipment ${s.id}` : `Shipment ${args.shipmentId} not found`, s ? [s] : []);
     },
   } satisfies ToolDef<{ shipmentId: string }>,
@@ -327,7 +336,7 @@ const TOOLS = [
     parameters: stringArgs("materialId"),
     args: toolInputSchemas.get_inventory_balance.strict(),
     async run(args, deps) {
-      return balancesDataset(`Inventory for ${args.materialId}`, await deps.reader.inventory(deps.tenantId, args.materialId), args.materialId);
+      return balancesDataset(`Inventory for ${args.materialId}`, await mcpResult<InventoryBalanceRecord[]>(deps, "get_inventory_balance", args), args.materialId);
     },
   } satisfies ToolDef<{ materialId: string }>,
   {
@@ -336,7 +345,7 @@ const TOOLS = [
     parameters: stringArgs("lot"),
     args: toolInputSchemas.search_quality_by_lot.strict(),
     async run(args, deps) {
-      return balancesDataset(`Lot ${args.lot}`, await deps.reader.lotBalances(deps.tenantId, args.lot), null);
+      return balancesDataset(`Lot ${args.lot}`, await mcpResult<InventoryBalanceRecord[]>(deps, "search_quality_by_lot", args), null);
     },
   } satisfies ToolDef<{ lot: string }>,
   {
@@ -345,7 +354,7 @@ const TOOLS = [
     parameters: stringArgs("materialId", "locationId"),
     args: toolInputSchemas.get_inventory_reservations.strict(),
     async run(args, deps) {
-      const { rows, truncated } = capRows(await deps.reader.reservations(deps.tenantId, args.materialId, args.locationId));
+      const { rows, truncated } = capRows(await mcpResult<ReservationRecord[]>(deps, "get_inventory_reservations", args));
       return {
         tool: "",
         title: `Reservations of ${args.materialId} at ${args.locationId}`,
@@ -367,7 +376,7 @@ const TOOLS = [
     parameters: stringArgs("materialId", "from", "to"),
     args: toolInputSchemas.get_production_requirements.strict(),
     async run(args, deps) {
-      const { rows, truncated } = capRows(await deps.reader.requirements(deps.tenantId, args.materialId, { from: args.from, to: args.to }));
+      const { rows, truncated } = capRows(await mcpResult<RequirementRecord[]>(deps, "get_production_requirements", args));
       return {
         tool: "",
         title: `Requirements for ${args.materialId}, ${args.from} to ${args.to}`,

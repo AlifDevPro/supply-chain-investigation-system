@@ -1,9 +1,10 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { canReview } from "@/lib/auth/roles";
 import { SessionError } from "@/lib/auth/session";
-import { answerInformationRequest, InformationRequestClosedError, InformationRequestNotFoundError } from "@/lib/information/answer";
+import { processSavedInformationAnswer, saveInformationAnswer, InformationRequestClosedError, InformationRequestNotFoundError } from "@/lib/information/answer";
 import { dismissInformationRequest, InformationRequestNotDismissableError } from "@/lib/information/dismiss";
 import { AuthorizationDeniedError } from "@/lib/actions/errors";
 import { logEvent } from "@/lib/log";
@@ -33,8 +34,8 @@ function parseAnswer(formData: FormData) {
 }
 
 /**
- * A team member answers an information request. Requires an active member with a review role; the tenant comes
- * from the session. The answer is stored as a reported signal and the investigation re-runs (docs/information-requests.md).
+ * Save a team answer first, then continue signal processing and investigation after the response is sent.
+ * Requires an active member with a review role; tenant scope comes from the session.
  */
 export async function submitInformationAnswer(_previous: InformationAnswerState, formData: FormData): Promise<InformationAnswerState> {
   const requestId = formData.get("requestId");
@@ -51,34 +52,40 @@ export async function submitInformationAnswer(_previous: InformationAnswerState,
       return { status: "error", message: "Too many answers in a minute. Wait and try again." };
     }
     const runtime = await getTenantRuntime(actor.tenantId);
-    const result = await answerInformationRequest(
-      {
-        requests: runtime.informationRequests,
-        pipeline: { repo: runtime.repo, caseIndex: runtime.caseIndex },
-        investigation: investigationDeps(runtime),
-      },
+    const deps = {
+      requests: runtime.informationRequests,
+      pipeline: { repo: runtime.repo, caseIndex: runtime.caseIndex },
+      investigation: investigationDeps(runtime),
+    };
+    const saved = await saveInformationAnswer(
+      deps,
       runtime.tenantId,
       requestId,
       parsed.data,
       { userId: actor.userId, displayName: actor.displayName },
     );
-    logEvent("info", "information.answered", { requestId, userId: actor.userId, caseId: result.caseId, investigation: result.investigation?.status ?? "not_run" });
+    logEvent("info", "information.answer_saved", { requestId, userId: actor.userId, caseId: saved.request.caseId });
     revalidatePath("/review");
     revalidatePath("/investigations");
-    revalidatePath("/live-activity");
     revalidatePath("/overview");
-    if (result.caseId) revalidatePath(`/investigations/${result.caseId}`);
-
-    if (!result.caseId || result.investigation?.status === "failed") {
-      return { status: "done", caseId: result.caseId, message: "Answer saved, but the investigation could not run. The failure is recorded in Live Activity." };
-    }
-    const followUp = await runtime.informationRequests.findOpen(runtime.tenantId, { caseId: result.caseId });
+    if (saved.request.caseId) revalidatePath(`/investigations/${saved.request.caseId}`);
+    after(async () => {
+      try {
+        const result = await processSavedInformationAnswer(deps, runtime.tenantId, saved);
+        logEvent("info", "information.answered", { requestId, userId: actor.userId, caseId: result.caseId, investigation: result.investigation?.status ?? "not_run" });
+        revalidatePath("/review");
+        revalidatePath("/investigations");
+        revalidatePath("/live-activity");
+        revalidatePath("/overview");
+        if (result.caseId) revalidatePath(`/investigations/${result.caseId}`);
+      } catch (error) {
+        logEvent("error", "information.answer_processing_failed", { requestId, errorClass: error instanceof Error ? error.constructor.name : "unknown" });
+      }
+    });
     return {
       status: "done",
-      caseId: result.caseId,
-      message: followUp
-        ? `Answer saved and ${result.caseId} re-ran. Some facts are still missing, so a follow-up question was asked.`
-        : `Answer saved and ${result.caseId} re-ran with it.`,
+      caseId: saved.request.caseId,
+      message: "Answer saved. The investigation is updating in the background; check Live Activity for the result.",
     };
   } catch (error) {
     if (error instanceof SessionError) return { status: "error", message: "Sign in required." };

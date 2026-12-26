@@ -210,6 +210,8 @@ export function assistantServiceDeps(runtime: Runtime): AssistantServiceDeps {
       signals: runtime.repo,
       governance: runtime.governance,
       now: new Date(),
+      mcp: mcpHostDeps(runtime),
+      actorId: "assistant-session",
     },
     limits: { ...DEFAULT_LIMITS, turnTimeoutMs: runtime.chatModel?.remote ? getEnv().OPENAI_TIMEOUT_MS : getEnv().AI_TIMEOUT_MS },
   };

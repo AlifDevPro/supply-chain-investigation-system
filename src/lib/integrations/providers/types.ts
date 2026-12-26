@@ -36,9 +36,13 @@ export interface SyncContext extends ProviderCall {
   previousPurchaseOrder: (id: string) => Promise<PurchaseOrderRecord | null>;
   /** Null uses the static filter. A rejected call stops sync before advancing the cursor. */
   classifier?: (text: string) => Promise<boolean | null>;
+  /** Exact tenant-scoped match from the sender to a previously synced Zoho vendor contact. */
+  supplierByEmail?: (email: string) => Promise<{ id: string; name: string } | null>;
 }
 
 export interface ProviderAdapter {
+  /** Changes when an adapter's persisted record mapping needs one bounded backfill. */
+  syncVersion?: string;
   identify(call: ProviderCall): Promise<AccountIdentity>;
   fetchBatch(ctx: SyncContext): Promise<SyncBatch>;
 }

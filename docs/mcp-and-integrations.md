@@ -28,6 +28,12 @@ Bounds: zod input schemas, `MCP_TOOL_TIMEOUT_MS` (default 5s), `MAX_ROWS_PER_CAL
 
 Every call appends `tool_calls` and `tool.called` / `tool.completed` / `tool.failed` events (stage `integration`).
 
+Ask AI uses the same in-process MCP host for its purchase-order, inventory, reservation, production-requirement,
+shipment, and quality reads. Its actor is the verified session user and its tenant comes from the signed-in session.
+The model can request only the same validated read tools; its output cannot approve or execute an action. Other
+assistant summaries (case lists, signal counts and review queue) remain application-owned read functions.
+See [ADR 0012](adr/0012-bounded-assistant-mcp-coordinator.md).
+
 ### Cursor config example
 
 ```json

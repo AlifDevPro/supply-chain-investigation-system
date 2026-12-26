@@ -97,7 +97,7 @@ export async function askAssistant(
   if (!settings?.enabled) return { ok: false, failure: "disabled" };
 
   const now = deps.now ?? (() => new Date());
-  const outcome = await runAssistant({ question, model: deps.model, deps: deps.tools, limits: deps.limits ?? DEFAULT_LIMITS,
+  const outcome = await runAssistant({ question, model: deps.model, deps: { ...deps.tools, actorId: member.userId }, limits: deps.limits ?? DEFAULT_LIMITS,
     onToolStart: options.onToolStart,
   });
   const row: AiQueryRow = {

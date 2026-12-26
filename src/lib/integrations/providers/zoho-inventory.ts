@@ -2,17 +2,23 @@ import { z } from "zod";
 import type { Unit } from "@/lib/domain";
 import { normalizeUnit, signalInputSchema, type SignalInput } from "@/lib/domain/signal-input";
 import type { PurchaseOrderRecord } from "@/lib/investigation/records";
+import { supplierEmailHash } from "@/lib/integrations/email-match";
 import { emptyDataset, type BusinessDataset } from "@/lib/store/business-dataset";
 import { AdapterFetchError, fetchProviderJson, providerErrorDetail } from "../fetch";
 import { MAX_RECORDS_PER_SYNC, type AccountIdentity, type ProviderAdapter, type ProviderCall, type SyncBatch, type SyncContext } from "./types";
 
 export const ZOHO_SOURCE_SYSTEM = "zoho_inventory";
+export const ZOHO_PURCHASE_RECEIVES_SCOPE = "ZohoInventory.purchasereceives.READ";
+export const ZOHO_CONTACTS_READ_SCOPE = "ZohoInventory.contacts.READ";
+export const ZOHO_SYNC_VERSION = "zoho-records-v4";
 /** Upper bound on distinct items read per sync (each is one API call). */
 const MAX_ITEMS_PER_SYNC = 40;
+const MAX_VENDOR_CONTACT_PAGES = 5;
 
 const idSchema = z.union([z.string(), z.number()]).transform(String).pipe(z.string().min(1).max(40));
 const text = (max: number) => z.string().max(max);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const contactEmail = z.union([z.string().trim().email().max(254), z.literal("")]).nullish();
 
 const envelope = z.object({ code: z.number(), message: z.string().max(500).optional() }).passthrough();
 
@@ -39,6 +45,19 @@ const poLineSchema = z.object({
   unit: text(40).optional(),
   warehouse_id: idSchema.optional(),
 });
+const purchaseReceiveLineSchema = z.object({
+  line_item_id: idSchema.optional(),
+  item_id: idSchema.optional(),
+  quantity: z.coerce.number().nonnegative(),
+  unit: text(40).optional(),
+});
+const purchaseReceiveSchema = z.object({
+  receive_id: idSchema,
+  receive_number: text(60).optional(),
+  date: isoDate,
+  status: text(40).optional(),
+  line_items: z.array(purchaseReceiveLineSchema).max(200),
+});
 const poDetailSchema = z.object({
   purchaseorder: z.object({
     purchaseorder_id: idSchema,
@@ -48,11 +67,32 @@ const poDetailSchema = z.object({
     status: text(40),
     received_status: text(40).optional(),
     delivery_date: z.union([isoDate, z.literal("")]).optional(),
+    expected_delivery_date: z.union([isoDate, z.literal("")]).optional(),
     last_modified_time: text(40).optional(),
     line_items: z.array(poLineSchema).max(200),
+    purchasereceives: z.array(purchaseReceiveSchema).max(200).optional(),
   }),
 });
 export type ZohoPurchaseOrder = z.infer<typeof poDetailSchema>["purchaseorder"];
+const contactSchema = z.object({
+  contact: z.object({
+    contact_id: idSchema,
+    contact_name: text(200).optional(),
+    contact_type: text(40).optional(),
+    email: contactEmail,
+    contact_persons: z.array(z.object({ email: contactEmail })).max(100).optional(),
+  }),
+});
+type ZohoContact = z.infer<typeof contactSchema>["contact"];
+const contactListSchema = z.object({
+  contacts: z.array(z.object({
+    contact_id: idSchema,
+    contact_name: text(200).optional(),
+    contact_type: text(40),
+    email: contactEmail,
+  })).max(200),
+  page_context: z.object({ has_more_page: z.boolean().optional() }).passthrough().optional(),
+});
 
 const itemSchema = z.object({
   item: z.object({
@@ -119,24 +159,34 @@ const materialId = (item: { item_id: string; sku?: string }) => (item.sku?.trim(
 
 export interface MapResult {
   dataset: BusinessDataset;
-  skipped: { unsupportedUnit: number; missingDeliveryDate: number; missingItem: number };
+  skipped: { missingItem: number };
+  linesWithUnknownUnit: number;
+  linesMissingDeliveryDate: number;
 }
 
 /**
- * Deterministic mapping from Zoho records to the organization's business records. Lines whose unit is not
- * supported, or that have no delivery date, are skipped and counted — never guessed.
+ * Deterministic mapping from Zoho records to the organization's business records. Preserve valid PO lines
+ * even when Zoho has no promise date; represent that missing fact as null instead of dropping the line.
  */
-export function mapZohoRecords(organizationId: string, orders: ZohoPurchaseOrder[], items: Map<string, ZohoItem>, observedAt: string): MapResult {
+export function mapZohoRecords(
+  organizationId: string,
+  orders: ZohoPurchaseOrder[],
+  items: Map<string, ZohoItem>,
+  contacts: Map<string, ZohoContact>,
+  observedAt: string,
+  includePurchaseReceives = true,
+): MapResult {
   const dataset = emptyDataset();
-  const skipped = { unsupportedUnit: 0, missingDeliveryDate: 0, missingItem: 0 };
+  const skipped = { missingItem: 0 };
+  let linesWithUnknownUnit = 0;
+  let linesMissingDeliveryDate = 0;
   const suppliers = new Map<string, string>();
   const materials = new Map<string, BusinessDataset["materials"][number]>();
   const locations = new Map<string, BusinessDataset["locations"][number]>();
   const orgLocation = `ZORG-${organizationId}`;
 
-  const materialFor = (item: ZohoItem): { id: string; unit: Unit } | null => {
-    const unit = normalizeUnit(item.unit ?? "");
-    if (!unit) return null;
+  const materialFor = (item: ZohoItem, fallbackUnit?: string): { id: string; unit: Unit | null } => {
+    const unit = normalizeUnit(item.unit ?? "") ?? normalizeUnit(fallbackUnit ?? "");
     const id = materialId(item);
     if (!materials.has(id)) {
       materials.set(id, { id, description: item.name, variant: item.sku?.trim() || "Not specified in Zoho", baseUnit: unit });
@@ -146,7 +196,12 @@ export function mapZohoRecords(organizationId: string, orders: ZohoPurchaseOrder
 
   for (const order of orders) {
     const supplierId = `ZV-${order.vendor_id}`;
+    const contact = contacts.get(order.vendor_id);
+    const emailHashes = [...new Set([contact?.email, ...(contact?.contact_persons ?? []).map((p) => p.email)]
+      .flatMap((email) => email ? [supplierEmailHash(email)] : []).filter((hash): hash is string => Boolean(hash)))];
     suppliers.set(supplierId, order.vendor_name);
+    // The Zoho contact is the authority for this mapping. Keep only normalized hashes, never the addresses.
+    if (emailHashes.length) dataset.suppliers.push({ id: supplierId, name: order.vendor_name, emailHashes });
     dataset.purchaseOrders.push({ id: order.purchaseorder_number, supplierId, status: mapPoStatus(order.status, order.received_status) });
     let lineNo = 0;
     for (const line of order.line_items) {
@@ -156,16 +211,11 @@ export function mapZohoRecords(organizationId: string, orders: ZohoPurchaseOrder
         skipped.missingItem += 1;
         continue;
       }
-      const material = materialFor(item);
+      const material = materialFor(item, line.unit);
       const lineUnit = normalizeUnit(line.unit ?? item.unit ?? "");
-      if (!material || !lineUnit) {
-        skipped.unsupportedUnit += 1;
-        continue;
-      }
-      if (!order.delivery_date) {
-        skipped.missingDeliveryDate += 1;
-        continue;
-      }
+      if (!lineUnit) linesWithUnknownUnit += 1;
+      const promisedDate = order.expected_delivery_date || order.delivery_date || null;
+      if (!promisedDate) linesMissingDeliveryDate += 1;
       let destination = orgLocation;
       const warehouse = line.warehouse_id ? item.warehouses?.find((w) => w.warehouse_id === line.warehouse_id) : undefined;
       if (warehouse) {
@@ -180,15 +230,50 @@ export function mapZohoRecords(organizationId: string, orders: ZohoPurchaseOrder
         materialId: material.id,
         quantity: line.quantity,
         unit: lineUnit,
-        promisedDate: order.delivery_date,
+        reportedUnit: line.unit ?? item.unit ?? null,
+        promisedDate,
         destinationLocationId: destination,
       });
+    }
+    // Zoho exposes purchase receives nested on the purchase order. Keep these as source-reported inbound
+    // receipt records; a missing record is not evidence that an in-transit shipment was lost.
+    for (const receive of includePurchaseReceives ? order.purchasereceives ?? [] : []) {
+      const receiveStatus = (receive.status ?? "").toLowerCase();
+      if (receiveStatus !== "received" && receiveStatus !== "in_transit" && receiveStatus !== "cancelled") continue;
+      for (const [index, line] of receive.line_items.entries()) {
+        const item = line.item_id ? items.get(line.item_id) : undefined;
+        const material = item ? materialFor(item, line.unit) : null;
+        const unit = normalizeUnit(line.unit ?? item?.unit ?? "");
+        if (!material) continue;
+        dataset.shipments.push({
+          id: `ZPR-${receive.receive_id}-${line.line_item_id ?? index + 1}`,
+          purchaseOrderId: order.purchaseorder_number,
+          status: receiveStatus === "received" ? "delivered" : receiveStatus === "cancelled" ? "cancelled" : "in_transit",
+          eta: receiveStatus === "received" ? receive.date : null,
+          quantity: line.quantity,
+          unit,
+        });
+      }
+    }
+  }
+
+  for (const contact of contacts.values()) {
+    if (contact.contact_type?.toLowerCase() !== "vendor") continue;
+    const id = `ZV-${contact.contact_id}`;
+    const name = contact.contact_name?.trim() || suppliers.get(id) || id;
+    suppliers.set(id, name);
+    const hashes = [...new Set([contact.email, ...(contact.contact_persons ?? []).map((person) => person.email)]
+      .flatMap((email) => email ? [supplierEmailHash(email)] : []).filter((hash): hash is string => Boolean(hash)))];
+    const existing = dataset.suppliers.find((supplier) => supplier.id === id);
+    if (hashes.length) {
+      if (existing) existing.emailHashes = hashes;
+      else dataset.suppliers.push({ id, name, emailHashes: hashes });
     }
   }
 
   for (const item of items.values()) {
     const material = materialFor(item);
-    if (!material) continue;
+    if (!material?.unit) continue;
     for (const w of item.warehouses ?? []) {
       if (w.warehouse_stock_on_hand === undefined || w.warehouse_stock_on_hand < 0) continue;
       const locationId = `ZW-${w.warehouse_id}`;
@@ -207,10 +292,13 @@ export function mapZohoRecords(organizationId: string, orders: ZohoPurchaseOrder
     }
   }
 
-  dataset.suppliers = [...suppliers].map(([id, name]) => ({ id, name }));
+  dataset.suppliers = [...suppliers].map(([id, name]) => {
+    const withEmails = dataset.suppliers.find((s) => s.id === id);
+    return withEmails ?? { id, name };
+  });
   dataset.materials = [...materials.values()];
   dataset.locations = [...locations.values()];
-  return { dataset, skipped };
+  return { dataset, skipped, linesWithUnknownUnit, linesMissingDeliveryDate };
 }
 
 /** Signals for changes the ERP reports on an already-known purchase order. New orders are routine imports. */
@@ -218,8 +306,8 @@ export function changeSignals(order: ZohoPurchaseOrder, mapped: BusinessDataset,
   if (!previous) return [];
   const id = order.purchaseorder_number;
   const status = mapped.purchaseOrders.find((p) => p.id === id)?.status;
-  const before = previous.lines.map((l) => l.promisedDate).sort()[0];
-  const after = order.delivery_date || undefined;
+  const before = previous.lines.map((l) => l.promisedDate).filter((date): date is string => Boolean(date)).sort()[0];
+  const after = order.expected_delivery_date || order.delivery_date || undefined;
   const lines = mapped.poLines.filter((l) => l.purchaseOrderId === id);
   const first = lines[0];
   const base = {
@@ -227,7 +315,7 @@ export function changeSignals(order: ZohoPurchaseOrder, mapped: BusinessDataset,
     sourceSystem: ZOHO_SOURCE_SYSTEM,
     ...(modifiedAt && !Number.isNaN(Date.parse(modifiedAt)) ? { sourceReportedAt: new Date(modifiedAt).toISOString() } : {}),
     references: { purchaseOrder: id, ...(first ? { material: first.materialId } : {}) },
-    ...(first ? { quantity: { value: first.quantity, unit: first.unit } } : {}),
+    ...(first?.unit ? { quantity: { value: first.quantity, unit: first.unit } } : {}),
     dataMode: "live" as const,
   };
   const out: SignalInput[] = [];
@@ -254,6 +342,7 @@ function isNewer(modified: string | undefined, cursor: string | null): boolean {
 }
 
 export const zohoInventoryAdapter: ProviderAdapter = {
+  syncVersion: ZOHO_SYNC_VERSION,
   async identify(call): Promise<AccountIdentity> {
     const orgs = parse(organizationsSchema, await get(call, "/organizations", {}), "organizations").organizations;
     const org = orgs.find((o) => o.is_default_org) ?? orgs[0];
@@ -294,8 +383,34 @@ export const zohoInventoryAdapter: ProviderAdapter = {
       items.set(item.item_id, item);
     }
 
+    const contacts = new Map<string, ZohoContact>();
+    const vendorContactsScopeGranted = ctx.connection.scopes.some(
+      (scope) => scope.toLowerCase() === ZOHO_CONTACTS_READ_SCOPE.toLowerCase(),
+    );
+    if (vendorContactsScopeGranted) {
+      for (let page = 1; page <= MAX_VENDOR_CONTACT_PAGES; page += 1) {
+        const listed = parse(contactListSchema, await get(ctx, "/contacts", {
+          organization_id: organizationId, per_page: "200", page: String(page),
+        }), "vendor list");
+        for (const contact of listed.contacts) {
+          if (contact.contact_type.toLowerCase() === "vendor") contacts.set(contact.contact_id, contact);
+        }
+        if (listed.page_context?.has_more_page !== true) break;
+      }
+      const vendorIds = [...new Set(orders.map((order) => order.vendor_id))].slice(0, MAX_ITEMS_PER_SYNC);
+      for (const vendorId of vendorIds) {
+        const contact = parse(contactSchema, await get(ctx, `/contacts/${encodeURIComponent(vendorId)}`, { organization_id: organizationId }), "vendor contact").contact;
+        if (contact.contact_type && contact.contact_type.toLowerCase() !== "vendor") continue;
+        const listed = contacts.get(contact.contact_id);
+        contacts.set(contact.contact_id, { ...listed, ...contact, email: contact.email ?? listed?.email });
+      }
+    }
+
     const observedAt = ctx.now.toISOString();
-    const { dataset, skipped } = mapZohoRecords(organizationId, orders, items, observedAt);
+    const purchaseReceivesScopeGranted = ctx.connection.scopes.some(
+      (scope) => scope.toLowerCase() === ZOHO_PURCHASE_RECEIVES_SCOPE.toLowerCase(),
+    );
+    const { dataset, skipped, linesWithUnknownUnit, linesMissingDeliveryDate } = mapZohoRecords(organizationId, orders, items, contacts, observedAt, purchaseReceivesScopeGranted);
     const signals: SignalInput[] = [];
     for (const order of orders) {
       const previous = await ctx.previousPurchaseOrder(order.purchaseorder_number);
@@ -309,11 +424,14 @@ export const zohoInventoryAdapter: ProviderAdapter = {
       cursor: lastModified ?? undefined,
       metadata: {
         purchaseOrders: orders.length,
+        purchaseReceivesScopeGranted,
+        vendorContactsScopeGranted,
         moreAvailable: changed.length > batch.length || list.page_context?.has_more_page === true && changed.length === list.purchaseorders.length,
         items: items.size,
         itemsDeferred: Math.max(0, itemIds.length - MAX_ITEMS_PER_SYNC),
-        skippedUnsupportedUnit: skipped.unsupportedUnit,
-        skippedMissingDeliveryDate: skipped.missingDeliveryDate,
+        vendorContacts: contacts.size,
+        linesWithUnknownUnit,
+        linesMissingDeliveryDate,
         skippedMissingItem: skipped.missingItem,
       },
     };

@@ -8,15 +8,15 @@ A delay can produce a shortage calculation and a request for information without
 
 - Keep generic next steps. No migration or model cost, but users must compare orders and interpret every claim manually.
 - Send the full case to a model and generate supplier advice. Easy to prototype, expensive to validate, and exposes unnecessary records. Incorrect quantities or fabricated suppliers could drive purchasing decisions.
-- Search scoped order lines and compute independent scenarios in the existing server. Let the configured model summarize by selecting claim and missing-fact references. This adds one bounded read, a nullable column and one optional inference per analysis attempt. It reuses the existing provider, roles and database.
+- Search scoped order lines and show them as sourcing leads in the existing server. Let the configured model summarize by selecting claim and missing-fact references. This adds one bounded read and one optional inference per analysis attempt. It reuses the existing provider, roles and database.
 
 ## Decision
 
-Use the third option. Store the decision with the run. Render the original claims and verification states, never arbitrary model prose. Only the existing approval workflow can authorize an action. The model has no tools or write permissions here.
+Use the third option. Store the decision with the run. Render the original claims and verification states, never arbitrary model prose. An open PO's quantity remains committed to its own demand; it cannot be displayed as unallocated coverage or reduce the investigated deficit. Only the existing approval workflow can authorize an action. The model has no tools or write permissions here.
 
 ## Consequences
 
-Apply migration 0015 before deploying. Prior runs keep their original content. Model failure retains rule guidance. The first 20 matching lines are considered, so a limited search cannot establish the best offer. The earliest production requirement is a conservative target for the whole gap. This can exclude supply that would help later requirements.
+Apply migration 0015 before deploying. Prior runs keep their original content. Model failure retains rule guidance. The first 20 matching lines are considered, so a limited search cannot establish the best lead. Lead ranking does not prove supplier capacity, eligibility, quality, price or a delivery commitment.
 
 ## Revisit criteria
 

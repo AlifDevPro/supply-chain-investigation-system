@@ -26,6 +26,7 @@ import { PostgresInformationRequestRepository } from "./postgres-information";
 import { PostgresConnectionRepository } from "./postgres-connections";
 import { describeOrganizationContract } from "./organization-contract";
 import { PostgresOrganizationRepository } from "./postgres-organizations";
+import { supplierEmailHash } from "@/lib/integrations/email-match";
 
 const owner = (tenantId: string) => ({
   tenantId, id: "USR-OWNER", email: `owner@${tenantId}.test`, displayName: "Owner", role: "manager" as const,
@@ -147,7 +148,7 @@ describe("business records (PGlite)", () => {
     const writer = new PostgresBusinessRecordWriter(client);
     const dataset = {
       ...emptyDataset(),
-      suppliers: [{ id: "ZV-1", name: "Vendor" }],
+      suppliers: [{ id: "ZV-1", name: "Vendor", emailHashes: [supplierEmailHash("orders@vendor.example")!] }],
       materials: [{ id: "FAB-1", description: "Twill", variant: "FAB-1", baseUnit: "m" as const }],
       locations: [{ id: "ZW-1", name: "DC", kind: "warehouse" as const }],
       purchaseOrders: [{ id: "PO-00021", supplierId: "ZV-1", status: "open" as const }],
@@ -163,6 +164,8 @@ describe("business records (PGlite)", () => {
     expect((await writer.upsertFromSource(TENANT_A, changed, "zoho_inventory")).updated).toBe(1);
     const reader = new PostgresBusinessRecordReader(client);
     expect((await reader.purchaseOrder(TENANT_A, "PO-00021"))?.lines[0]?.promisedDate).toBe("2026-11-06");
+    expect(await reader.supplierByEmail(TENANT_A, "ORDERS@VENDOR.EXAMPLE")).toEqual({ id: "ZV-1", name: "Vendor" });
+    expect(await reader.supplierByEmail("tenant-b", "orders@vendor.example")).toBeNull();
     expect(await reader.purchaseOrder("tenant-b", "PO-00021")).toBeNull();
     await client.close();
   });

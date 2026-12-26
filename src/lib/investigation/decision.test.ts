@@ -21,7 +21,7 @@ function ai(text: string) {
 }
 
 describe("decision support", () => {
-  it("compares individual alternatives in compatible units without reducing the baseline deficit", async () => {
+  it("keeps matching open orders as leads and never counts their committed quantity as available coverage", async () => {
     const reader = seededReader();
     const data = syntheticBusinessDataset(NOW);
     const line = data.poLines.find(l => l.purchaseOrderId === "PO-77410")!;
@@ -36,9 +36,10 @@ describe("decision support", () => {
     const { decision, analysis } = await investigate(reader);
     expect(analysis.shortage?.deficit).toBe(5700);
     expect(decision.options.map(o => [o.purchaseOrderId, o.coverage, o.remaining])).toEqual([
-      ["full", 5700, 0], ["yards", 914.4, 4785.6], ["partial", 500, 5200],
+      ["full", null, null], ["partial", null, null], ["yards", null, null],
     ]);
-    expect(decision.action).toContain("from full");
+    expect(decision.action).toContain("uncommitted");
+    expect(decision.action).toContain("arrival date and price");
   });
 
   it("shows leads without inventing a production deadline or coverage", async () => {

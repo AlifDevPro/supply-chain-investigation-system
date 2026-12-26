@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { withDeadline } from "@/lib/ai/extract";
-import { convertQuantity, roundQuantity } from "@/lib/impact/shortage";
+import { convertQuantity } from "@/lib/impact/shortage";
 import type { Analysis } from "./analyze";
 import type { ExtractionDeps } from "./extraction";
 import { MAX_ROWS_PER_CALL } from "./records";
@@ -34,6 +34,10 @@ export async function recommend(r: Retrieved, analysis: Analysis, reader: Bounde
     return decision;
   }
   const unit = impact?.unit ?? material.baseUnit;
+  if (!unit) {
+    decision.action = `Verify the unit reported for ${material.id} before calculating a shortage or comparing supplier quantities.`;
+    return decision;
+  }
   const need = `${deficit?.toLocaleString("en-US")} ${unit} of ${material.id} at ${r.locationId}`;
   if (missingDemand) {
     decision.action = `Confirm the production quantity and need date for ${material.id} at ${r.locationId} before reserving supply.`;
@@ -55,16 +59,16 @@ export async function recommend(r: Retrieved, analysis: Analysis, reader: Bounde
     if (!lines) return { ...decision, search: "unavailable" };
     decision.search = reader.accounting().truncated ? "limited" : "searched";
     decision.options = lines.flatMap<Decision["options"][number]>(line => {
-      if (line.meta.dataMode !== po.meta.dataMode) return [];
-      const amount = convertQuantity(line.quantity, line.unit, unit);
-      if (amount === null || amount <= 0) return [];
-      if (deficit === null) return [{ ...line, coverage: null, remaining: null }];
-      const coverage = roundQuantity(Math.min(amount, deficit));
-      return [{ ...line, coverage, remaining: roundQuantity(deficit - coverage) }];
-    }).sort((a,b) => (a.remaining ?? 0) - (b.remaining ?? 0) || a.promisedDate.localeCompare(b.promisedDate)).slice(0, 3);
+      if (line.meta.dataMode !== po.meta.dataMode || !line.unit) return [];
+      const compatible = convertQuantity(line.quantity, line.unit, unit);
+      if (compatible === null || compatible <= 0) return [];
+      // An open PO's ordered quantity is already committed to its own demand. Until the source provides
+      // unallocated, eligible stock, it is a lead only and cannot reduce this case's calculated deficit.
+      return [{ ...line, coverage: null, remaining: null }];
+    }).sort((a,b) => (a.promisedDate ?? "9999-12-31").localeCompare(b.promisedDate ?? "9999-12-31") || a.purchaseOrderId.localeCompare(b.purchaseOrderId)).slice(0, 3);
     const first = decision.options[0];
-    if (first && first.coverage !== null) {
-      decision.action = `Validate the gap of ${need}. Check whether ${first.supplierName} can release ${first.coverage.toLocaleString("en-US")} ${unit} from ${first.purchaseOrderId} by ${deadline} without delaying other orders.`;
+    if (first) {
+      decision.action = `Ask procurement to verify whether ${first.supplierName} has uncommitted, quality-released ${material.id} available for ${first.purchaseOrderId}, and confirm its arrival date and price before relying on it for the ${need} gap by ${deadline}.`;
     }
   } catch {
     decision.search = "unavailable";

@@ -50,6 +50,12 @@ function deps(): AssistantToolDeps {
     signals: { listSignals: async (t) => (t === TENANT ? [INJECTED_SIGNAL] : []) },
     governance: { closedSignalIds: async () => [] },
     now: new Date("2026-10-24T09:00:00.000Z"),
+    mcp: {
+      tenantId: TENANT, reader: reader(), timeoutMs: 2_000,
+      integrations: { insertToolCall: async () => undefined } as never,
+      signals: { transaction: async (fn: (tx: { insertEvents: () => Promise<void> }) => Promise<unknown>) => fn({ insertEvents: async () => undefined }) } as never,
+    },
+    actorId: "test-user",
   };
 }
 

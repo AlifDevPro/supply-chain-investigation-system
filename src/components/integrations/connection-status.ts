@@ -14,6 +14,14 @@ export function errorText(errorClass: string | null): string {
   return errorClass ? (ERROR_TEXT[errorClass] ?? "The last check failed.") : "";
 }
 
+export function zohoReceivesNeedReconnect(c: Pick<ConnectionView, "provider" | "scopes">): boolean {
+  return c.provider === "zoho_inventory" && !c.scopes.some((scope) => scope.toLowerCase() === "ZohoInventory.purchasereceives.READ".toLowerCase());
+}
+
+export function zohoContactsNeedReconnect(c: Pick<ConnectionView, "provider" | "scopes">): boolean {
+  return c.provider === "zoho_inventory" && !c.scopes.some((scope) => scope.toLowerCase() === "ZohoInventory.contacts.READ".toLowerCase());
+}
+
 /** Status is what was recorded: a stored grant, and the result of the last check. Never inferred health. */
 export function connectionStatus(c: Pick<ConnectionView, "status" | "lastSyncAt" | "lastErrorClass">): { tone: StatusTone; Icon: LucideIcon; label: string } {
   if (c.status === "error") return { tone: "bad", Icon: AlertTriangle, label: "Check failed" };

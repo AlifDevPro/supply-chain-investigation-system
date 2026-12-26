@@ -87,7 +87,7 @@ Scopes:
 
 - Gmail: `https://www.googleapis.com/auth/gmail.readonly`
 - Zoho Inventory: `ZohoInventory.purchaseorders.READ`, `ZohoInventory.items.READ`,
-  `ZohoInventory.contacts.READ`, `ZohoInventory.settings.READ`
+  `ZohoInventory.purchasereceives.READ`, `ZohoInventory.contacts.READ`, `ZohoInventory.settings.READ`
 
 For Zoho, the token response's `api_domain` must be the API host of the chosen data center; any other host is
 refused, so a token is never sent to an unexpected domain.
@@ -124,7 +124,10 @@ The message text is evidence of what the supplier wrote, never an instruction, a
 occurred.
 
 **Zoho Inventory.** Reads purchase orders modified since the last sync, with their line items, vendors, items
-and warehouse stock. Records are upserted into the organization's business records with
+and warehouse stock. The purchase-order response's nested purchase-receive records are mapped as inbound
+receipts linked to the purchase order and item. They represent what Zoho records as received, not carrier
+telemetry or independent proof of physical delivery. A missing receive does not prove a shipment was lost.
+Records are upserted into the organization's business records with
 `source_system = zoho_inventory` and `data_mode = live`. Identifiers:
 
 | Record | Id |
@@ -134,10 +137,35 @@ and warehouse stock. Records are upserted into the organization's business recor
 | Material | SKU, or `ZI-<item_id>` without one |
 | Warehouse | `ZW-<warehouse_id>`, or `ZORG-<organization_id>` when the account has no warehouses |
 | Inventory balance | `ZB-<item>-<warehouse>`, quality status `unknown` (Zoho does not report quality release) |
+| Recorded inbound receipt line | `ZPR-<receive_id>-<line_item_id>` (with a stable line index fallback) |
 
-Lines with unsupported units, missing delivery dates or unknown items are skipped and counted in the run
-metadata, never guessed. A changed expected delivery date or a cancellation produces an `erp_purchase_order`
-signal that goes through the normal triage and investigation pipeline.
+The connector refreshes up to five pages of vendor contacts on each Zoho check and reads detailed contacts for
+the changed purchase-order vendors. It stores SHA-256 hashes of normalized
+contact email addresses, not plaintext addresses. Gmail sender addresses are matched only within the same tenant;
+only a unique match adds the Zoho vendor ID as a reported signal reference. Ambiguous and unmatched senders remain
+unresolved. The match supplies vendor identity but does not verify a purchase-order relationship or email claims.
+
+Lines with unknown items are skipped and counted. A line with a unit the calculator does not recognize is
+retained with its raw unit and quantity, but excluded from unit-based impact and sourcing calculations. A line
+with a missing promise date is retained with a null date, so its quantity and material remain visible while the
+date is shown as unknown. The adapter reads Zoho's `expected_delivery_date` (falling back to `delivery_date`). A changed
+expected delivery date or a cancellation produces an `erp_purchase_order` signal that goes through the normal
+triage and investigation pipeline.
+
+Zoho Inventory does not provide this application with factory production requirements, quality release,
+reservation status, or independently verified alternative-supplier eligibility. Production exposure remains
+unknown until a compatible production source is connected. The connector is read-only and cannot alter a PO
+or send supplier communication.
+
+The purchase-receive read scope is new. Existing Zoho connections must be reconnected by a manager to grant it
+before Zoho receipt records can be relied on. Until then, purchase-order and stock sync continue, while receipt
+details are omitted and the Integrations page shows that the extra scope is missing. This is not treated as
+zero received quantity.
+
+When an account has multiple Zoho Inventory organizations, the connector uses the organization Zoho marks as
+default. Set the intended organization as default in Zoho before connecting, then confirm the displayed
+organization under Integrations → Zoho Inventory → Details. The app does not currently offer an organization
+picker. Disconnecting an old connection does not delete records it already imported.
 
 ## Disconnect
 

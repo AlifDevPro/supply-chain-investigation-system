@@ -37,6 +37,11 @@ approvable action.
 Parameters are concrete ids already on the case. A parameter change increments `version` and computes a
 new `parameter_digest`. A previous approval of an older version cannot be reused.
 
+The supplier date action includes a deterministic request draft asking the supplier to confirm the current
+status, revised expected ship date, quantity available to ship, and shipment reference. It uses only case
+references and does not assert a new date or quantity. The draft is presented to procurement for review.
+Approval still records only the review decision and synthetic execution result; it does not send the draft.
+
 ## Approval
 
 Requires a session whose role contains the action’s `requiredRole`, plus the exact `actionId`, `version`

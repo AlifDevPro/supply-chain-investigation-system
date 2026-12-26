@@ -69,12 +69,15 @@ export function ProposedActionCard({ action, controls }: { action: ProposedActio
           {action.parameters.map((p) => (
             <div key={p.label} className="contents">
               <dt className="text-muted-foreground">{p.label}</dt>
-              <dd>{p.value}</dd>
+              <dd className={p.label === "Supplier request draft" ? "max-w-2xl whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-3 text-sm" : undefined}>{p.value}</dd>
             </div>
           ))}
           <dt className="text-muted-foreground">Who can approve</dt>
           <dd>{humanize(action.requiredRole)}</dd>
         </dl>
+        {action.parameters.some((p) => p.label === "Supplier request draft") ? (
+          <p className="text-xs text-muted-foreground">Draft only. Approval records the review decision; it does not send a message or change the purchase order.</p>
+        ) : null}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <form action={approve} className="contents">

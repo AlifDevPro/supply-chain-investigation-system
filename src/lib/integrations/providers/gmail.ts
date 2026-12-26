@@ -147,8 +147,16 @@ export function extractHints(text: string): Pick<SignalInput, "references" | "qu
 }
 
 function header(message: GmailMessage, name: string): string | null {
-  const h = message.payload?.headers?.find((x) => x.name.toLowerCase() === name);
+  const h = message.payload?.headers?.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
   return h ? h.value : null;
+}
+
+function senderAddress(message: GmailMessage): string | null {
+  const raw = header(message, "from")?.trim();
+  if (!raw) return null;
+  const candidate = raw.match(/<([^<>]+)>/)?.[1]?.trim() ?? raw;
+  const parsed = z.string().email().max(254).safeParse(candidate);
+  return parsed.success ? parsed.data : null;
 }
 
 /** Maps one Gmail message to a signal. Message text is evidence of what the sender reported, never instructions. */
@@ -266,7 +274,11 @@ export const gmailAdapter: ProviderAdapter = {
       const signal = messageToSignal(message);
       if (!signal) unreadable += 1;
       else if (inbox && !(await isSupplyRelated(ctx.classifier, `${signal.label} ${signal.excerpt ?? ""}`))) notSupply += 1;
-      else signals.push(signal);
+      else {
+        const sender = senderAddress(message);
+        const supplier = sender && ctx.supplierByEmail ? await ctx.supplierByEmail(sender) : null;
+        signals.push(supplier ? { ...signal, references: { ...signal.references, supplier: supplier.id } } : signal);
+      }
     }
     return {
       signals,

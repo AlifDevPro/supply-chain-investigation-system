@@ -41,6 +41,10 @@ export function proposeActions(input: {
       param("Purchase order", refs.purchaseOrder),
       param("Material", refs.material),
       param("Shipment", refs.shipment),
+      {
+        label: "Supplier request draft",
+        value: `Please confirm the current status and revised expected ship date for ${refs.purchaseOrder ?? `case ${input.caseId}`}${refs.material ? `, material ${refs.material}` : ""}. Please also confirm the quantity available to ship and any tracking or shipment reference. This request is a draft for procurement review.`,
+      },
     ].filter((p): p is { label: string; value: string } => p !== null);
     if (parameters.length === 0) parameters.push({ label: "Case", value: input.caseId });
     drafts.push({

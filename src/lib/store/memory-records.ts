@@ -9,6 +9,7 @@ import {
 } from "@/lib/investigation/records";
 import { emptyDataset, type BusinessDataset, type BusinessRecordWriter, type UpsertResult } from "@/lib/store/business-dataset";
 import { CATALOG_ROW_LIMIT, emptyCatalog, type BusinessRecordCatalog, type CatalogSnapshot } from "./catalog-types";
+import { supplierEmailHash } from "@/lib/integrations/email-match";
 
 interface TenantData {
   synthetic?: boolean;
@@ -67,6 +68,12 @@ export class InMemoryBusinessRecordReader implements BusinessRecordReader, Busin
     return this.tenants.has(tenantId);
   }
 
+  async supplierByEmail(tenantId: string, email: string) {
+    const hash = supplierEmailHash(email);
+    const matches = hash ? (this.data(tenantId)?.dataset.suppliers.filter((s) => s.emailHashes?.includes(hash)) ?? []) : [];
+    return matches.length === 1 ? { id: matches[0]!.id, name: matches[0]!.name } : null;
+  }
+
   private data(tenantId: string) {
     return this.tenants.get(tenantId) ?? null;
   }
@@ -99,7 +106,7 @@ export class InMemoryBusinessRecordReader implements BusinessRecordReader, Busin
     if (!t) return [];
     const d = t.dataset;
     return d.poLines.flatMap((line) => {
-      if (line.materialId !== search.materialId || line.destinationLocationId !== search.locationId ||
+      if (line.materialId !== search.materialId || line.destinationLocationId !== search.locationId || !line.unit || !line.promisedDate ||
           line.promisedDate < search.today || line.promisedDate > search.deadline || line.quantity <= 0) return [];
       const po = d.purchaseOrders.find((p) => p.id === line.purchaseOrderId);
       if (!po || po.status !== "open" || po.supplierId === search.excludeSupplier ||
@@ -107,8 +114,9 @@ export class InMemoryBusinessRecordReader implements BusinessRecordReader, Busin
             (s.status === "delivered" || s.status === "cancelled" || s.status === "delayed" || (s.eta && s.eta > search.deadline)))) return [];
       const supplier = d.suppliers.find((s) => s.id === po.supplierId);
       return supplier ? [{ ...line, supplierId: supplier.id, supplierName: supplier.name,
+        reportedUnit: line.reportedUnit ?? null,
         meta: this.meta(t, "purchase_order_lines", `${po.id}/${line.lineNo}`) }] : [];
-    }).sort((a,b) => a.promisedDate.localeCompare(b.promisedDate) ||
+    }).sort((a,b) => a.promisedDate!.localeCompare(b.promisedDate!) ||
       a.purchaseOrderId.localeCompare(b.purchaseOrderId) || a.lineNo - b.lineNo).slice(0, LIMIT);
   }
 
@@ -127,7 +135,7 @@ export class InMemoryBusinessRecordReader implements BusinessRecordReader, Busin
         .filter((l) => l.purchaseOrderId === id)
         .sort((a, b) => a.lineNo - b.lineNo)
         .slice(0, LIMIT)
-        .map((l) => ({ meta: this.meta(t, "purchase_order_lines", `${l.purchaseOrderId}/${l.lineNo}`), ...structuredClone(l) })),
+        .map((l) => ({ meta: this.meta(t, "purchase_order_lines", `${l.purchaseOrderId}/${l.lineNo}`), ...structuredClone(l), reportedUnit: l.reportedUnit ?? null })),
     };
   }
 

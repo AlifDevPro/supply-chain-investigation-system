@@ -11,6 +11,7 @@ then exactly one `done` (stored answer) or `failed` line. The answer is validate
 word-by-word reveal in the chat is presentation only (instant with reduced motion).
 
 Decision record: `docs/adr/0007-openai-assistant.md`.
+Tool-read decision: `docs/adr/0012-bounded-assistant-mcp-coordinator.md`.
 
 Code: `src/lib/ai/chat.ts` (chat-with-tools interface), `src/lib/ai/openai.ts` and `src/lib/ai/ollama-chat.ts` (adapters),
 `src/lib/ai/config.ts` (`createChatModel`, the switch),
@@ -42,7 +43,7 @@ Both conditions must hold. Each is checked on the server before any model call:
    off records `ai.enabled` / `ai.disabled` with the acting member, shown in Audit.
 
 When both hold, the following is sent: the system prompt, the member's question, and the rows that the
-tools return (at most 25 rows per lookup, text capped at 160 characters). Keys, other organizations' data
+tools return (at most 20 business-record rows per MCP lookup, text capped at 160 characters). Keys, other organizations' data
 and full source messages are never sent.
 
 The same organization opt-in also gates OpenAI for signal extraction and information-request wording, so with
@@ -65,6 +66,9 @@ with strict zod schemas (unknown keys are rejected). There is no SQL, no write p
 | `get_production_requirements` | Production requirements in a date window |
 
 Links on source chips are built by the server (for example `/investigations/INV-…`), never by the model.
+Business-record tools call the in-process MCP host. The host writes a `tool_calls` audit row plus `tool.called`
+and completion or failure events, with the signed-in user as actor. The model does not invoke a separate MCP
+network endpoint or receive an MCP key.
 
 ## Limits
 

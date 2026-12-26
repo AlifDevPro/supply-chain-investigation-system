@@ -31,6 +31,7 @@ export function normalizeSignal(input: SignalInput): NormalizedSignal {
     excerpt: excerpt && excerpt.length > 0 ? excerpt : null,
     references: {
       purchaseOrder: id(refs.purchaseOrder),
+      supplier: id(refs.supplier),
       material: id(refs.material),
       shipment: id(refs.shipment),
       lot: id(refs.lot),

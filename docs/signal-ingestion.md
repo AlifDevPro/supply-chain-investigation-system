@@ -34,7 +34,7 @@ Strict: unknown keys are rejected. Message text is data and is never executed or
 | `sourceReportedAt` | optional ISO 8601 timestamp with offset |
 | `label` | 1-200 chars |
 | `excerpt` | optional, up to 600 chars (a minimal excerpt, not a full message) |
-| `references` | optional object: `purchaseOrder, material, shipment, lot, productionOrder` (each up to 64 chars) |
+| `references` | optional object: `purchaseOrder, supplier, material, shipment, lot, productionOrder` (each up to 64 chars). Gmail adds `supplier` only for a unique Zoho sender-address match. |
 | `quantity` | optional `{ value, unit }`. `value` finite and >= 0. `unit` one of `m, yd, kg, pcs` or a known synonym (`meter(s)`, `metre(s)`, `yard(s)`, `kilogram(s)`, `kgs`, `piece(s)`, `pc`, `units`...) |
 | `attributes` | optional: `inspectionResult` (`passed, failed, unknown`), `routineSync` (bool), `varianceDetected` (bool) |
 | `dataMode` | must be `"synthetic"` |

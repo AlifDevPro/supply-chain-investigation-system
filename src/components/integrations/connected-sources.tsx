@@ -6,7 +6,7 @@ import { StatusChip } from "@/components/status/chip";
 import { Button } from "@/components/ui/button";
 import { providerById } from "@/lib/integrations/providers/registry";
 import { ConnectionSheet } from "./connection-sheet";
-import { connectionStatus, errorText } from "./connection-status";
+import { connectionStatus, errorText, zohoContactsNeedReconnect, zohoReceivesNeedReconnect } from "./connection-status";
 import { LogoTile } from "./logo-tile";
 import type { ConnectionView } from "./types";
 
@@ -30,6 +30,8 @@ function ConnectionCard({ connection, canManage }: { connection: ConnectionView;
       <div className="space-y-1">
         <StatusChip {...status} />
         {connection.lastErrorClass ? <p className="text-xs text-destructive">{errorText(connection.lastErrorClass)}</p> : null}
+        {zohoReceivesNeedReconnect(connection) ? <p className="text-xs text-status-stale">Reconnect to enable inbound receipt details.</p> : null}
+        {zohoContactsNeedReconnect(connection) ? <p className="text-xs text-status-stale">Reconnect to match supplier addresses from Gmail.</p> : null}
       </div>
       <div className="mt-auto flex flex-wrap items-start gap-2">
         <ConnectionSheet

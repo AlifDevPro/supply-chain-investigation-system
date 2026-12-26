@@ -439,14 +439,23 @@ export async function syncConnection(
   const messageEvents: EventDraft[] = [];
   try {
     if (row.status === "revoked") throw new ConnectionError("revoked", "The connection was disconnected.", "authorization_denied");
-    const token = await accessTokenFor(deps, row);
+    let syncRow = row;
+    const adapter = ADAPTERS[row.provider];
+    if (adapter.syncVersion && row.settings.syncVersion !== adapter.syncVersion) {
+      const settings = { ...row.settings, syncVersion: adapter.syncVersion };
+      const reset = await deps.connections.updateSettings(row.tenantId, row.id, settings, startedAt.toISOString(), { resetCursor: true });
+      if (!reset) throw new ConnectionError("not_found", "The connection changed before its source mapping refresh began.");
+      syncRow = { ...row, settings, syncCursor: null };
+    }
+    const token = await accessTokenFor(deps, syncRow);
     const batch = await ADAPTERS[row.provider].fetchBatch({
       ...token,
       fetchImpl: deps.fetchImpl,
       now: startedAt,
-      connection: row,
+      connection: syncRow,
       previousPurchaseOrder: (id) => deps.reader.purchaseOrder(row.tenantId, id),
       classifier: deps.classifier ? (text) => deps.classifier!(text, row.tenantId) : undefined,
+      supplierByEmail: deps.reader.supplierByEmail ? (email) => deps.reader.supplierByEmail!(row.tenantId, email) : undefined,
     });
 
     let upserted = { inserted: 0, updated: 0, unchanged: 0 };

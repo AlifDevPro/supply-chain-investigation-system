@@ -5,7 +5,11 @@ import { ASSISTANT_TOOL_NAMES, runAssistantTool, ToolArgumentError, UnknownToolE
 
 async function depsFor(tenantId: string, dataTenant = tenantId): Promise<AssistantToolDeps> {
   const rt = await memoryRuntime(dataTenant);
-  return { tenantId, reader: rt.reader, investigations: rt.investigations, signals: rt.repo, governance: rt.governance, now: TEST_NOW };
+  if (tenantId !== dataTenant) await rt.repo.ensureTenant(tenantId, tenantId);
+  return {
+    tenantId, reader: rt.reader, investigations: rt.investigations, signals: rt.repo, governance: rt.governance, now: TEST_NOW,
+    mcp: { tenantId, reader: rt.reader, integrations: rt.integrations, signals: rt.repo, timeoutMs: 2_000 }, actorId: "test-user",
+  };
 }
 
 describe("assistant tools", () => {
@@ -16,6 +20,9 @@ describe("assistant tools", () => {
     expect(d.rows.length).toBeGreaterThan(0);
     expect(d.sources[0]).toMatchObject({ kind: "purchase_order", id: "PO-77210" });
     expect(datasetSchema.safeParse({ ...d, id: "d1" }).success).toBe(true);
+    expect(await deps.mcp.integrations.listToolCalls("org-a", { limit: 10 })).toMatchObject([
+      { toolName: "get_purchase_order", status: "completed", actorKind: "session", actorId: "test-user" },
+    ]);
   });
 
   it("never reads another organization's records", async () => {
@@ -23,6 +30,10 @@ describe("assistant tools", () => {
     const d = await runAssistantTool("get_purchase_order", JSON.stringify({ purchaseOrderId: "PO-77210" }), deps);
     expect(d.rows).toEqual([]);
     expect(d.sources).toEqual([]);
+    expect(await deps.mcp.integrations.listToolCalls("org-b", { limit: 10 })).toMatchObject([
+      { tenantId: "org-b", toolName: "get_purchase_order", actorId: "test-user" },
+    ]);
+    expect(await deps.mcp.integrations.listToolCalls("org-a", { limit: 10 })).toEqual([]);
   });
 
   it("every allowlisted tool returns a valid, capped dataset", async () => {

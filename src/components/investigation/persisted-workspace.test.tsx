@@ -30,10 +30,27 @@ beforeAll(async () => {
 });
 
 describe("investigation workspace: persisted case", () => {
+  it("states plainly when the connected records show no order impact", () => {
+    const noImpact: InvestigationDetail = {
+      ...navy,
+      case: { ...navy.case, impactStatus: "none", shortage: null, impactLabel: "Impact not calculated" },
+      impact: null,
+      deliveryRisk: null,
+      unknowns: [],
+      conflicts: [],
+    };
+    render(<CaseWorkspace detail={noImpact} />);
+    expect(screen.getByRole("region", { name: "Investigation outcome and next action" })).toHaveTextContent(
+      "No order impact identified in the connected records checked.",
+    );
+  });
+
   it("shows the provisional shortage, the delivery risk and the run history", async () => {
     const user = userEvent.setup();
     render(<CaseWorkspace detail={navy} operator={{ enabled: false, reason: "Operator actions are turned off." }} />);
-    expect(screen.getByRole("region", { name: "Recommended next step" })).toHaveTextContent(/split delivery of 5,700 m/);
+    const outcome = screen.getByRole("region", { name: "Investigation outcome and next action" });
+    expect(outcome).toHaveTextContent("Potential material shortfall: 5,700 m.");
+    expect(outcome).toHaveTextContent(/split delivery of 5,700 m/);
     expect(screen.getByText(/No action has been submitted/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /re-run investigation/i })).toBeNull();
     await user.click(screen.getByRole("tab", { name: "Impact" }));

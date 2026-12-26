@@ -181,16 +181,24 @@ export function analyzeCase(input: AnalysisInput): Analysis {
   } else if (po?.record) {
     const rec = po.record;
     const line = r.line;
+    const lineUnitLabel = line?.unit ?? line?.reportedUnit ?? "unit not recorded";
+    if (r.references.supplier && rec.supplierId !== r.references.supplier) {
+      const supplierEvidence = recordEvidence(rec.meta, "erp_purchase_order", `${rec.id} supplier`, `Supplier ${rec.supplierName} (${rec.supplierId}).`, "purchase_orders.supplier_id");
+      addConflict(`The email sender matches Zoho vendor ${r.references.supplier}, but ${rec.id} belongs to ${rec.supplierName}.`, [
+        { evidenceId: latestEvidence ?? "", sourceLabel: "Email sender matched to Zoho vendor", reportedValue: r.references.supplier },
+        { evidenceId: supplierEvidence, sourceLabel: `${rec.id} supplier`, reportedValue: rec.supplierName },
+      ]);
+    }
     if (line) {
       promisedEvidence = recordEvidence(
         line.meta,
         "erp_purchase_order",
         `${rec.id} line ${line.lineNo} (${rec.supplierName})`,
-        `${fmt(line.quantity)} ${line.unit} of ${line.materialId}, promised ${line.promisedDate}, to ${line.destinationLocationId}. Order status: ${rec.status}.`,
+        `${fmt(line.quantity)} ${lineUnitLabel} of ${line.materialId}, ${line.promisedDate ? `promised ${line.promisedDate}` : "with no promise date recorded"}, to ${line.destinationLocationId}. Order status: ${rec.status}.`,
         "purchase_order_lines.quantity, unit, promised_date, destination_location_id",
       );
       addClaim(
-        `${rec.id} (${rec.supplierName}) orders ${fmt(line.quantity)} ${line.unit} of ${line.materialId}, promised ${line.promisedDate}`,
+        `${rec.id} (${rec.supplierName}) orders ${fmt(line.quantity)} ${lineUnitLabel} of ${line.materialId}${line.promisedDate ? `, promised ${line.promisedDate}` : "; no promise date is recorded"}`,
         "verified",
         "Read from the purchase-order line in the system of record.",
         [promisedEvidence],
@@ -221,8 +229,11 @@ export function analyzeCase(input: AnalysisInput): Analysis {
     // Reported quantity vs ordered quantity.
     const q = latest?.normalized.quantity ?? null;
     if (line && q && latest) {
-      const converted = convertQuantity(q.value, q.unit, line.unit);
       const sigEv = latestEvidence ?? "";
+      if (!line.unit) {
+        addUnknown(`The purchase-order line reports ${line.quantity} ${lineUnitLabel}, which this system cannot convert safely`, "The source quantity stays visible, but its unit is not supported for impact calculations.", "Confirm the unit in Zoho or provide a supported unit before calculating impact.");
+      } else {
+      const converted = convertQuantity(q.value, q.unit, line.unit);
       if (converted === null) {
         addConflict(`The reported quantity is in ${q.unit}, which cannot be converted to the order unit ${line.unit}.`, [
           { evidenceId: sigEv, sourceLabel: `Signal ${latest.id}`, reportedValue: `${fmt(q.value)} ${q.unit}` },
@@ -235,6 +246,7 @@ export function analyzeCase(input: AnalysisInput): Analysis {
         ]);
       } else {
         addClaim(`The reported quantity matches the ordered quantity (${fmt(line.quantity)} ${line.unit})`, "verified", "Reported value compared with the order line after unit normalization.", [sigEv, promisedEvidence ?? ""].filter(Boolean));
+      }
       }
     }
   }
@@ -280,14 +292,18 @@ export function analyzeCase(input: AnalysisInput): Analysis {
   }
   const line = r.line;
   if (line && eta && reportedDelay && etaEvidence) {
-    const etaDelay = daysBetween(line.promisedDate, eta);
-    if (etaDelay !== reportedDelay.days) {
-      const text = `The reported ${reportedDelay.days}-day delay disagrees with the shipment ETA (${etaDelay} day(s) after the promised date).`;
-      dateConflicts.push(text);
-      addConflict(text, [
-        { evidenceId: signalEvidence.get(reportedDelay.s.id) ?? "", sourceLabel: `Signal ${reportedDelay.s.id}`, reportedValue: `${reportedDelay.days} days late` },
-        { evidenceId: etaEvidence, sourceLabel: `Shipment ETA`, reportedValue: `${eta} (${etaDelay} days late)` },
-      ]);
+    if (!line.promisedDate) {
+      addUnknown("The purchase-order line has no promised delivery date", "A delay cannot be calculated against the order without its promised date.", "Confirm the current promise date with the supplier.");
+    } else {
+      const etaDelay = daysBetween(line.promisedDate, eta);
+      if (etaDelay !== reportedDelay.days) {
+        const text = `The reported ${reportedDelay.days}-day delay disagrees with the shipment ETA (${etaDelay} day(s) after the promised date).`;
+        dateConflicts.push(text);
+        addConflict(text, [
+          { evidenceId: signalEvidence.get(reportedDelay.s.id) ?? "", sourceLabel: `Signal ${reportedDelay.s.id}`, reportedValue: `${reportedDelay.days} days late` },
+          { evidenceId: etaEvidence, sourceLabel: `Shipment ETA`, reportedValue: `${eta} (${etaDelay} days late)` },
+        ]);
+      }
     }
   }
 
@@ -300,8 +316,8 @@ export function analyzeCase(input: AnalysisInput): Analysis {
     );
   } else if (r.material?.record) {
     const m = r.material.record;
-    const ev = recordEvidence(m.meta, "material_master", `Material ${m.id}`, `${m.description}; specification ${m.variant}; base unit ${m.baseUnit}.`, "materials.description, variant, base_unit");
-    addClaim(`Material ${m.id} is ${m.description} (${m.variant})`, "verified", "Read from the material master.", [ev]);
+    const ev = recordEvidence(m.meta, "material_master", `Material ${m.id}`, `${m.description}; specification ${m.variant}; base unit ${m.baseUnit ?? "unknown"}.`, "materials.description, variant, base_unit");
+    addClaim(`Material ${m.id} is ${m.description} (${m.variant})${m.baseUnit ? `, base unit ${m.baseUnit}` : "; base unit unknown"}`, "verified", "Read from the material master.", [ev]);
   }
   if (!r.materialId && (r.references.purchaseOrder || r.references.shipment)) {
     addUnknown("Which material is affected", "Impact on inventory and production cannot be calculated without a material.", "Ask the source to name the material or order line.");

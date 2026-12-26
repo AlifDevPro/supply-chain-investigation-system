@@ -51,6 +51,15 @@ describe("informationGaps (info-gaps.v1)", () => {
     expect(gaps[0]?.question).toContain("PO-99999");
   });
 
+  it("asks only to resolve a mismatch between the matched sender vendor and the PO supplier", () => {
+    const s = caseSignal("SIG-1", { label: "PO-1 delayed", references: { purchaseOrder: "PO-1", supplier: "ZV-MATCHED" } });
+    const retrieved = {
+      ...EMPTY,
+      purchaseOrder: { key: "PO-1", found: true, record: { id: "PO-1", supplierId: "ZV-OTHER", supplierName: "Other Vendor", status: "open", lines: [], meta: { sourceTable: "purchase_orders", recordId: "PO-1", recordVersion: 1, updatedAt: "2026-12-26T00:00:00.000Z" } } },
+    } as Retrieved;
+    expect(informationGaps([s], retrieved)[0]?.question).toContain("belongs to Other Vendor");
+  });
+
   it("asks for a material that is not in the material master", () => {
     const s = caseSignal("SIG-1", { label: "PO-77410 delayed", references: { purchaseOrder: "PO-77410", material: "XX-0000" }, quantity: { value: 1, unit: "m" } });
     const retrieved: Retrieved = {

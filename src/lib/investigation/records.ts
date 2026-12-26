@@ -22,7 +22,7 @@ export const materialRecordSchema = z.object({
   id: z.string().min(1),
   description: z.string().min(1),
   variant: z.string().min(1),
-  baseUnit: unitSchema,
+  baseUnit: unitSchema.nullable(),
 });
 export type MaterialRecord = z.infer<typeof materialRecordSchema>;
 
@@ -32,8 +32,9 @@ export const poLineRecordSchema = z.object({
   lineNo: z.number().int().positive(),
   materialId: z.string().min(1),
   quantity: z.number().nonnegative(),
-  unit: unitSchema,
-  promisedDate: isoDateSchema,
+  unit: unitSchema.nullable(),
+  reportedUnit: z.string().max(40).nullable().optional(),
+  promisedDate: isoDateSchema.nullable(),
   destinationLocationId: z.string().min(1),
 });
 export type PoLineRecord = z.infer<typeof poLineRecordSchema>;

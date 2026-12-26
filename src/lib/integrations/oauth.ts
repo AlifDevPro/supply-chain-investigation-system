@@ -10,6 +10,7 @@ const TTL_SECONDS = 10 * 60;
 export const GMAIL_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"] as const;
 export const ZOHO_SCOPES = [
   "ZohoInventory.purchaseorders.READ",
+  "ZohoInventory.purchasereceives.READ",
   "ZohoInventory.items.READ",
   "ZohoInventory.contacts.READ",
   "ZohoInventory.settings.READ",

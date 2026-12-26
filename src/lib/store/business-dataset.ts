@@ -5,11 +5,11 @@ import type { Unit } from "@/lib/domain";
  * (for example Zoho Inventory) or, in tests and development seeding only, by synthetic data.
  */
 export interface BusinessDataset {
-  suppliers: Array<{ id: string; name: string }>;
-  materials: Array<{ id: string; description: string; variant: string; baseUnit: Unit }>;
+  suppliers: Array<{ id: string; name: string; emailHashes?: string[] }>;
+  materials: Array<{ id: string; description: string; variant: string; baseUnit: Unit | null }>;
   locations: Array<{ id: string; name: string; kind: "factory" | "warehouse" }>;
   purchaseOrders: Array<{ id: string; supplierId: string; status: "open" | "partially_received" | "received" | "cancelled" }>;
-  poLines: Array<{ purchaseOrderId: string; lineNo: number; materialId: string; quantity: number; unit: Unit; promisedDate: string; destinationLocationId: string }>;
+  poLines: Array<{ purchaseOrderId: string; lineNo: number; materialId: string; quantity: number; unit: Unit | null; reportedUnit?: string | null; promisedDate: string | null; destinationLocationId: string }>;
   productionOrders: Array<{ id: string; locationId: string; dueDate: string; status: "planned" | "released" | "in_progress" | "completed" | "cancelled" }>;
   requirements: Array<{ productionOrderId: string; materialId: string; quantity: number; unit: Unit; requiredBy: string }>;
   balances: Array<{ id: string; materialId: string; locationId: string; lot: string | null; onHand: number; unit: Unit; qualityStatus: "released" | "hold" | "unknown"; countedAt: string }>;

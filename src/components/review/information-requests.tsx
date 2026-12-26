@@ -213,6 +213,7 @@ function Result({ state }: { state: Extract<InformationAnswerState, { status: "d
           <Link href={`/investigations/${state.caseId}`}>Open investigation</Link>
         </Button>
       ) : null}
+      {!state.caseId ? <p className="text-xs text-muted-foreground">The new or updated case will appear when processing finishes.</p> : null}
     </div>
   );
 }
@@ -247,9 +248,10 @@ function AnswerForm({ request, includeMessage = true }: { request: InformationRe
       </div>
       <div className="flex justify-end">
         <Button type="submit" disabled={pending} className="h-10 rounded-full px-5">
-          {pending ? "Saving…" : "Save answer"}
+          {pending ? "Saving answer…" : "Save answer"}
         </Button>
       </div>
+      {pending ? <p role="status" className="text-right text-xs text-muted-foreground">Your answer is being saved. Investigation work will continue after the save.</p> : null}
     </form>
   );
 }
@@ -266,7 +268,7 @@ function AnswerDialog({ request }: { request: InformationRequestView }) {
         <DialogHeader>
           <DialogTitle>Help us understand this message</DialogTitle>
           <DialogDescription>
-            Fill in what you know and leave the rest blank. Your answer is saved as a team report, not as verified fact, and the investigation re-runs with it.
+            Fill in what you know and leave the rest blank. Your answer is saved as a team report, not as verified fact. The investigation continues in the background after the save.
           </DialogDescription>
         </DialogHeader>
         <AnswerForm request={request} />
@@ -391,7 +393,7 @@ export function InformationRequestCard({
         <div id={panelId} ref={panelRef} className="investigation-answer-panel">
           <p className="text-sm font-semibold tracking-tight">Help us understand this message</p>
           <p className="text-sm leading-6 text-muted-foreground">
-            Fill in what you know and leave the rest blank. Your answer is saved as a team report, not as verified fact, and the investigation re-runs with it.
+            Fill in what you know and leave the rest blank. Your answer is saved as a team report, not as verified fact. The investigation continues in the background after the save.
           </p>
           <AnswerForm request={request} includeMessage={false} />
         </div>

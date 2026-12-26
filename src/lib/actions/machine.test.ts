@@ -43,6 +43,8 @@ describe("propose-actions.v1", () => {
       ["INV-1-ASK-DATE", "procurement"],
       ["INV-1-RETRIEVE-QC", "reviewer"],
     ]);
+    expect(drafts[0]?.parameters.find((p) => p.label === "Supplier request draft")?.value).toContain("confirm the current status and revised expected ship date");
+    expect(drafts[0]?.parameters.find((p) => p.label === "Supplier request draft")?.value).toContain("This request is a draft for procurement review.");
   });
 
   it("increments version when parameters change", async () => {

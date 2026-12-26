@@ -31,6 +31,8 @@ async function setup(model: ChatModel | null) {
       signals: { listSignals: async () => [] },
       governance: { closedSignalIds: async () => [] },
       now: new Date("2026-10-24T09:00:00.000Z"),
+      mcp: { tenantId: TENANT, reader: {} as never, integrations: {} as never, signals: {} as never, timeoutMs: 2_000 },
+      actorId: "test-user",
     },
     now: () => new Date("2026-10-24T09:00:00.000Z"),
     newId: () => "AIQ-1",

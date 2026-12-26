@@ -42,6 +42,16 @@ const GMAIL: ConnectionView = {
   credentialSource: "organization",
   runs: [],
 };
+const ZOHO_OLD_GRANT: ConnectionView = {
+  ...GMAIL,
+  id: "CON-abcdef0123456789",
+  provider: "zoho_inventory",
+  accountLabel: "Dhaka Knits (60001)",
+  scopes: ["ZohoInventory.purchaseorders.READ", "ZohoInventory.items.READ", "ZohoInventory.contacts.READ", "ZohoInventory.settings.READ"],
+  region: "eu",
+  gmailLabel: null,
+  organizationName: "Dhaka Knits",
+};
 
 describe("IntegrationsView", () => {
   it("shows connectable sources as cards and every other provider under Coming soon", async () => {
@@ -78,6 +88,14 @@ describe("IntegrationsView", () => {
     expect(within(dialog).queryByLabelText("Client secret")).toBeNull();
   });
 
+  it("warns that Zoho syncs the provider's default organization", () => {
+    render(<IntegrationsView data={{ ...EMPTY, setup: { ...EMPTY.setup, platform: { gmail: true, zoho_inventory: true } } }} />);
+    const catalog = screen.getByRole("list", { name: "Providers" });
+    const zoho = within(catalog).getByText("Zoho Inventory").closest("li")!;
+    fireEvent.click(within(zoho).getByRole("button", { name: "Connect" }));
+    expect(screen.getByRole("dialog", { name: "Connect Zoho Inventory" })).toHaveTextContent("uses the default Zoho Inventory organization");
+  });
+
   it("shows a connected source with a recorded status, never a health claim or credential origin", () => {
     render(<IntegrationsView data={{ ...EMPTY, connections: [GMAIL], notice: { kind: "connected", code: GMAIL.id } }} />);
     expect(screen.getByRole("status")).toHaveTextContent("checked automatically");
@@ -89,6 +107,20 @@ describe("IntegrationsView", () => {
     expect(within(sources).queryByText("Own app")).toBeNull();
     expect(screen.getByText("1 connected")).toBeInTheDocument();
     expect(screen.queryByText(/healthy/i)).toBeNull();
+  });
+
+  it("explains that an older Zoho grant still syncs orders but needs reconnect for receipt details", () => {
+    render(<IntegrationsView data={{ ...EMPTY, connections: [ZOHO_OLD_GRANT] }} />);
+    const sources = screen.getByRole("list", { name: "Connected sources" });
+    expect(within(sources).getByText("Reconnect to enable inbound receipt details.")).toBeInTheDocument();
+    fireEvent.click(within(sources).getByRole("button", { name: /Details/ }));
+    expect(screen.getByText(/Purchase orders and stock can sync with the current grant/)).toBeInTheDocument();
+  });
+
+  it("explains when an older Zoho grant cannot match Gmail senders to vendors", () => {
+    const old = { ...ZOHO_OLD_GRANT, scopes: ZOHO_OLD_GRANT.scopes.filter((scope) => scope !== "ZohoInventory.contacts.READ") };
+    render(<IntegrationsView data={{ ...EMPTY, connections: [old] }} />);
+    expect(screen.getByText("Reconnect to match supplier addresses from Gmail.")).toBeInTheDocument();
   });
 
   it("hides management controls from non-managers and says why", () => {

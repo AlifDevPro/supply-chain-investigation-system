@@ -156,13 +156,18 @@ npm run db:investigate -- --backfill   # investigate stored signals without a ca
 
 ## Limitations
 
-- Business records are synthetic and only change through the seed script; there is no source integration.
-- Retrieval uses fixed rules; it does not search for alternative suppliers or other purchase orders that
-  could cover a shortage.
+- Gmail and Zoho Inventory can supply live records, but the dataset is only as current and complete as the
+  last successful connector sync. Development fixtures are synthetic and clearly marked.
+- Retrieval uses fixed rules and can surface matching open purchase orders as sourcing leads. It cannot verify
+  supplier eligibility, spare/uncommitted quantity, quality release, price or a new delivery commitment.
+- Zoho Inventory purchase receives show what Zoho records as inbound received/in-transit. Missing carrier
+  telemetry or a missing receipt cannot establish that a shipment was lost.
+- Zoho Inventory does not provide factory production requirements to this integration; production demand can
+  remain unknown.
 - One location per investigation (the purchase-order destination or the lot's location).
 - No recalculation is triggered when business records change; use Re-run or the backfill.
 - Operator open/re-run still requires `ENABLE_OPERATOR_ACTIONS` and a signed-in session.
-- Pages show a snapshot at load time; there is no live push.
+- Investigation pages show a snapshot at load time; the Live Activity view separately streams persisted events.
 
 ## Decision brief for new runs
 
@@ -170,7 +175,7 @@ Apply migration 0015 before deploying. The latest run supplies the advisory pane
 
 For a positive deficit the bounded reader searches the same tenant for open orders from other suppliers, matching material ID, destination and compatible units. The search starts today in UTC and ends at the earliest production need date. Overdue requirements require replanning. Orders with a recorded delayed, delivered, cancelled or late-arriving shipment are excluded. A PO with several possible matching lines, a lot-specific case or incomplete initial retrieval requires reconciliation. Missing production demand permits supplier leads up to the original line's recorded promise date only. Coverage and production deadline stay unknown.
 
-Each order line is a separate scenario. Potential coverage is the lesser of the converted line quantity and the deficit. Residual demand is the deficit less coverage. Round to three decimals in the shortage unit. Rank by least residual demand and then earliest promise, showing up to three of the first 20 matching lines. Keep the original impact unchanged. Verify quality, allocation, supplier eligibility, ETA and cost before requesting approval. The Zoho connector supplies purchase orders and balances but does not supply production requirements.
+Each matching line remains a separate sourcing lead. Its ordered quantity is already committed to its own order, so it never counts as available coverage and does not reduce the case's baseline deficit. Leads rank by earliest promise date and purchase-order id, with up to three shown from the first 20 matches. The action asks procurement to verify uncommitted quantity, supplier eligibility, quality release, arrival and cost before relying on a lead. The Zoho connector supplies purchase orders, balances and recorded inbound purchase receipts, but does not supply production requirements, quality release or reservations. Purchase receipts show what Zoho records as received; the absence of one cannot confirm a lost shipment.
 
 The optional decision-summary.v1 call sees at most 12 claim excerpts and eight missing facts. Strict validation permits one or two claim indices and one gap index, or -1 when there are no gaps. The model can prioritize an existing retrieval suggestion when no conflict or positive shortage takes priority. No model-written facts, supplier names, quantities or actions enter the decision. A failed request keeps rule guidance. Remote use requires organization opt-in.
 

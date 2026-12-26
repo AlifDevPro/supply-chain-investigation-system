@@ -15,7 +15,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTr
 import { formatDateTime } from "@/lib/format";
 import { providerById, ZOHO_REGIONS } from "@/lib/integrations/providers/registry";
 import { cn } from "@/lib/utils";
-import { connectionStatus, errorText } from "./connection-status";
+import { connectionStatus, errorText, zohoContactsNeedReconnect, zohoReceivesNeedReconnect } from "./connection-status";
 import { LogoTile } from "./logo-tile";
 import type { ConnectionView } from "./types";
 
@@ -111,6 +111,12 @@ export function ConnectionSheet({ connection, canManage, trigger }: { connection
           <div className="space-y-1.5">
             <StatusChip {...status} />
             {connection.lastErrorClass ? <p className="text-dense text-muted-foreground">{errorText(connection.lastErrorClass)}</p> : null}
+            {zohoReceivesNeedReconnect(connection) ? (
+              <p className="text-dense text-status-stale">Purchase orders and stock can sync with the current grant. A manager must reconnect Zoho to enable inbound purchase-receive details.</p>
+            ) : null}
+            {zohoContactsNeedReconnect(connection) ? (
+              <p className="text-dense text-status-stale">Purchase orders can sync with the current grant. A manager must reconnect Zoho to match Gmail senders to vendor contacts.</p>
+            ) : null}
           </div>
 
           <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-dense">

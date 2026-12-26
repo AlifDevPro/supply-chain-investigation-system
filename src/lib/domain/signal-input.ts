@@ -49,6 +49,7 @@ export const signalInputSchema = z.strictObject({
   references: z
     .strictObject({
       purchaseOrder: referenceValue.optional(),
+      supplier: referenceValue.optional(),
       material: referenceValue.optional(),
       shipment: referenceValue.optional(),
       lot: referenceValue.optional(),
@@ -75,7 +76,7 @@ export const signalInputSchema = z.strictObject({
 });
 export type SignalInput = z.infer<typeof signalInputSchema>;
 
-export const REFERENCE_KEYS = ["purchaseOrder", "material", "shipment", "lot", "productionOrder"] as const;
+export const REFERENCE_KEYS = ["purchaseOrder", "supplier", "material", "shipment", "lot", "productionOrder"] as const;
 export type ReferenceKey = (typeof REFERENCE_KEYS)[number];
 
 /**
@@ -91,6 +92,7 @@ export const normalizedSignalSchema = z.object({
   excerpt: z.string().nullable(),
   references: z.object({
     purchaseOrder: z.string().nullable(),
+    supplier: z.string().nullable().default(null),
     material: z.string().nullable(),
     shipment: z.string().nullable(),
     lot: z.string().nullable(),

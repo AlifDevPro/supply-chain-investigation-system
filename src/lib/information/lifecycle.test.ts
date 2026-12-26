@@ -8,7 +8,7 @@ import { InMemoryInvestigationRepository, InMemorySignalRepository, MemoryDb } f
 import { InMemoryGovernanceRepository } from "@/lib/store/memory-governance";
 import type { SessionUser } from "@/lib/auth/session";
 import { dismissInformationRequest, InformationRequestNotDismissableError } from "./dismiss";
-import { answerInformationRequest, InformationRequestClosedError, InformationRequestNotFoundError } from "./answer";
+import { answerInformationRequest, InformationRequestClosedError, InformationRequestNotFoundError, processSavedInformationAnswer, saveInformationAnswer } from "./answer";
 
 function clock(): Clock {
   let ms = 0;
@@ -120,6 +120,21 @@ describe("information requests", () => {
     expect(await requests.countOpen(TENANT)).toBe(0);
 
     await expect(answerInformationRequest(answerDeps, TENANT, request.id, { note: "again" }, ACTOR)).rejects.toBeInstanceOf(InformationRequestClosedError);
+  });
+
+  it("confirms the answer save before running signal processing and investigation work", async () => {
+    const { deps, requests, ingest, answerDeps, db } = await setup();
+    const id = await ingest(VAGUE_DELAY);
+    await investigateSignal(TENANT, id, deps);
+    const request = (await requests.findOpen(TENANT, { signalId: id }))!;
+
+    const saved = await saveInformationAnswer(answerDeps, TENANT, request.id, { note: "Supplier says the delivery is delayed." }, ACTOR);
+    expect(await requests.get(TENANT, request.id)).toMatchObject({ status: "answered", answer: { note: "Supplier says the delivery is delayed." } });
+    expect(db.events.some((event) => event.type === "information.provided" && event.metadata.requestId === request.id)).toBe(false);
+
+    const result = await processSavedInformationAnswer(answerDeps, TENANT, saved);
+    expect(result.caseId).toMatch(/^INV-/);
+    expect(db.events.find((event) => event.type === "information.provided" && event.metadata.requestId === request.id)).toMatchObject({ status: "completed" });
   });
 
   it("asks about a purchase order that is not in the records, once per case", async () => {

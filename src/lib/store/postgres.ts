@@ -95,6 +95,7 @@ const CANONICAL = "dedupe_status in ('unique', 'revision')";
 
 const REFERENCE_PATHS: Record<ReferenceKey, string> = {
   purchaseOrder: "purchaseOrder",
+  supplier: "supplier",
   material: "material",
   shipment: "shipment",
   lot: "lot",

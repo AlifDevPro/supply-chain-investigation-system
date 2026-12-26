@@ -22,6 +22,14 @@ export interface AnswerResult {
   investigation: InvestigationOutcome | null;
 }
 
+export interface SavedInformationAnswer {
+  request: InformationRequestRow;
+  answered: InformationRequestRow;
+  answer: InformationAnswer;
+  actor: { userId: string; displayName: string };
+  at: string;
+}
+
 const CONFIRMATION_TEXT: Record<NonNullable<InformationAnswer["confirmation"]>, string> = {
   confirmed: "confirmed by the supplier",
   not_confirmed: "not confirmed by the supplier",
@@ -53,6 +61,66 @@ export function answerSignalInput(request: InformationRequestRow, answer: Inform
     ...(answer.quantity ? { quantity: answer.quantity } : {}),
     dataMode: "live" as const,
   };
+}
+
+/** Persist the person's answer before starting the slower investigation work. */
+export async function saveInformationAnswer(
+  deps: AnswerDeps,
+  tenantId: string,
+  requestId: string,
+  answer: InformationAnswer,
+  actor: { userId: string; displayName: string },
+): Promise<SavedInformationAnswer> {
+  const request = await deps.requests.get(tenantId, requestId);
+  if (!request) throw new InformationRequestNotFoundError(requestId);
+  if (request.status !== "open") throw new InformationRequestClosedError(requestId);
+  const at = (deps.investigation.clock ?? systemClock).now().toISOString();
+  const claimed = await deps.requests.markAnswered(tenantId, requestId, {
+    answer,
+    answeredBy: actor.userId,
+    answeredByName: actor.displayName,
+    at,
+  });
+  if (!claimed) throw new InformationRequestClosedError(requestId);
+  return { request, answered: { ...request, status: "answered", answer }, answer, actor, at };
+}
+
+/** Process an already saved answer. This can run after the user has received save confirmation. */
+export async function processSavedInformationAnswer(
+  deps: AnswerDeps,
+  tenantId: string,
+  saved: SavedInformationAnswer,
+): Promise<AnswerResult> {
+  const { request, answered, answer, actor } = saved;
+  const clock = deps.investigation.clock ?? systemClock;
+  const result: AnswerResult = { requestId: request.id, answerSignalId: null, caseId: request.caseId, investigation: null };
+  let processed: Awaited<ReturnType<typeof processSignal>> | null = null;
+
+  try {
+    processed = await processSignal(tenantId, JSON.stringify(answerSignalInput(request, answer, actor.displayName)), deps.pipeline);
+    if (processed.kind !== "rejected") result.answerSignalId = processed.signalId;
+    if (!result.caseId && request.signalId) {
+      const opened = await investigateSignal(tenantId, request.signalId, deps.investigation, {
+        operator: true,
+        actor: actor.displayName,
+        requestInformation: false,
+      });
+      result.caseId = opened.caseId;
+      if (!opened.caseId) result.investigation = opened;
+    }
+    if (result.caseId && processed?.kind === "accepted") {
+      result.investigation = await investigateSignal(tenantId, processed.signalId, deps.investigation, {
+        attachTo: result.caseId,
+        actor: actor.displayName,
+      });
+    }
+  } catch (error) {
+    result.investigation = { status: "failed", caseId: result.caseId, runId: null, detail: classifyError(error) };
+  }
+
+  await deps.requests.recordResult(tenantId, request.id, { answerSignalId: result.answerSignalId, resultCaseId: result.caseId, at: clock.now().toISOString() });
+  await recordProvided(deps, tenantId, answered, result, actor.displayName);
+  return result;
 }
 
 async function recordProvided(deps: AnswerDeps, tenantId: string, request: InformationRequestRow, result: AnswerResult, actor: string) {
@@ -96,40 +164,6 @@ export async function answerInformationRequest(
   answer: InformationAnswer,
   actor: { userId: string; displayName: string },
 ): Promise<AnswerResult> {
-  const clock = deps.investigation.clock ?? systemClock;
-  const request = await deps.requests.get(tenantId, requestId);
-  if (!request) throw new InformationRequestNotFoundError(requestId);
-  if (request.status !== "open") throw new InformationRequestClosedError(requestId);
-  const at = clock.now().toISOString();
-  const claimed = await deps.requests.markAnswered(tenantId, requestId, { answer, answeredBy: actor.userId, answeredByName: actor.displayName, at });
-  if (!claimed) throw new InformationRequestClosedError(requestId);
-  const answered: InformationRequestRow = { ...request, status: "answered", answer };
-
-  const result: AnswerResult = { requestId, answerSignalId: null, caseId: request.caseId, investigation: null };
-  const processed = await processSignal(tenantId, JSON.stringify(answerSignalInput(request, answer, actor.displayName)), deps.pipeline);
-  if (processed.kind !== "rejected") result.answerSignalId = processed.signalId;
-
-  try {
-    if (!result.caseId && request.signalId) {
-      const opened = await investigateSignal(tenantId, request.signalId, deps.investigation, {
-        operator: true,
-        actor: actor.displayName,
-        requestInformation: false,
-      });
-      result.caseId = opened.caseId;
-      if (!opened.caseId) result.investigation = opened;
-    }
-    if (result.caseId && processed.kind === "accepted") {
-      result.investigation = await investigateSignal(tenantId, processed.signalId, deps.investigation, {
-        attachTo: result.caseId,
-        actor: actor.displayName,
-      });
-    }
-  } catch (error) {
-    result.investigation = { status: "failed", caseId: result.caseId, runId: null, detail: classifyError(error) };
-  }
-
-  await deps.requests.recordResult(tenantId, requestId, { answerSignalId: result.answerSignalId, resultCaseId: result.caseId, at: clock.now().toISOString() });
-  await recordProvided(deps, tenantId, answered, result, actor.displayName);
-  return result;
+  const saved = await saveInformationAnswer(deps, tenantId, requestId, answer, actor);
+  return processSavedInformationAnswer(deps, tenantId, saved);
 }

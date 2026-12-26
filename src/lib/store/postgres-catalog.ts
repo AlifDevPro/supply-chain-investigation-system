@@ -17,12 +17,12 @@ const text = z.string().min(1);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 
 const supplier = z.object({ id: text, name: text });
-const material = z.object({ id: text, description: text, variant: text, baseUnit: unitSchema });
+const material = z.object({ id: text, description: text, variant: text, baseUnit: unitSchema.nullable() });
 const location = z.object({ id: text, name: text, kind: z.enum(["factory", "warehouse"]) });
 const purchaseOrder = z.object({ id: text, supplierId: text, status: z.enum(["open", "partially_received", "received", "cancelled"]) });
 const poLine = z.object({
   purchaseOrderId: text, lineNo: z.number().int().positive(), materialId: text, quantity: z.number().nonnegative(),
-  unit: unitSchema, promisedDate: date, destinationLocationId: text,
+  unit: unitSchema.nullable(), reportedUnit: z.string().nullable().optional(), promisedDate: date.nullable(), destinationLocationId: text,
 });
 const productionOrder = z.object({ id: text, locationId: text, dueDate: date, status: z.enum(["planned", "released", "in_progress", "completed", "cancelled"]) });
 const requirement = z.object({ productionOrderId: text, materialId: text, quantity: z.number().nonnegative(), unit: unitSchema, requiredBy: date });
@@ -51,7 +51,7 @@ export class PostgresBusinessRecordCatalog implements BusinessRecordCatalog {
       this.q.query(`select id, name, kind, updated_at from locations where tenant_id = $1 order by id limit ${LIMIT}`, p),
       this.q.query(`select id, supplier_id, status, updated_at from purchase_orders where tenant_id = $1 order by id limit ${LIMIT}`, p),
       this.q.query(
-        `select purchase_order_id, line_no, material_id, quantity, unit, to_char(promised_date, 'YYYY-MM-DD') as promised_date,
+        `select purchase_order_id, line_no, material_id, quantity, unit, reported_unit, to_char(promised_date, 'YYYY-MM-DD') as promised_date,
                 destination_location_id, updated_at
            from purchase_order_lines where tenant_id = $1 order by purchase_order_id, line_no limit ${LIMIT}`,
         p,
@@ -87,13 +87,13 @@ export class PostgresBusinessRecordCatalog implements BusinessRecordCatalog {
     const stamps = all.flat().map((r) => iso(r.updated_at)).sort();
     return {
       suppliers: keep(s).map((r) => supplier.parse({ id: r.id, name: r.name })),
-      materials: keep(m).map((r) => material.parse({ id: r.id, description: r.description, variant: r.variant, baseUnit: r.base_unit })),
+      materials: keep(m).map((r) => material.parse({ id: r.id, description: r.description, variant: r.variant, baseUnit: r.base_unit ?? null })),
       locations: keep(l).map((r) => location.parse({ id: r.id, name: r.name, kind: r.kind })),
       purchaseOrders: keep(po).map((r) => purchaseOrder.parse({ id: r.id, supplierId: r.supplier_id, status: r.status })),
       poLines: keep(lines).map((r) =>
         poLine.parse({
           purchaseOrderId: r.purchase_order_id, lineNo: num(r.line_no), materialId: r.material_id, quantity: num(r.quantity),
-          unit: r.unit, promisedDate: r.promised_date, destinationLocationId: r.destination_location_id,
+          unit: r.unit, reportedUnit: r.reported_unit, promisedDate: r.promised_date, destinationLocationId: r.destination_location_id,
         }),
       ),
       productionOrders: keep(prd).map((r) => productionOrder.parse({ id: r.id, locationId: r.location_id, dueDate: r.due_date, status: r.status })),

@@ -58,23 +58,28 @@ export function ConnectDialog({ provider, trigger }: { provider: ProviderDefinit
         </section>
 
         {provider.id === "zoho_inventory" ? (
-          <label className="block space-y-1.5 text-dense">
-            <span className="flex items-center gap-1 font-semibold">
-              Data center
-              <InfoHint label="Zoho data center">Tokens only work with the region your Zoho account signs in at.</InfoHint>
-            </span>
-            <select
-              value={region}
-              onChange={(e) => setRegion(e.target.value as ZohoRegion)}
-              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
-            >
-              {ZOHO_REGIONS.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="space-y-3">
+            <label className="block space-y-1.5 text-dense">
+              <span className="flex items-center gap-1 font-semibold">
+                Data center
+                <InfoHint label="Zoho data center">Tokens only work with the region your Zoho account signs in at.</InfoHint>
+              </span>
+              <select
+                value={region}
+                onChange={(e) => setRegion(e.target.value as ZohoRegion)}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              >
+                {ZOHO_REGIONS.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="rounded-lg border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground">
+              This connection uses the default Zoho Inventory organization. If you have more than one, set the organization containing your purchase orders as default in Zoho before connecting. Check the selected organization under Details after connecting.
+            </p>
+          </div>
         ) : (
           <p className="text-xs text-muted-foreground">
             Reads your inbox, skipping Promotions, Social, Updates and Forums, and only takes in mail about orders, supply or
