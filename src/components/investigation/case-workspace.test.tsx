@@ -81,7 +81,8 @@ describe("investigation workspace: INV-2041 (README example)", () => {
 
   it("presents proposed actions as unapproved with disabled approval controls and a stated reason", () => {
     render(<CaseWorkspace detail={detail2041} />);
-    expect(screen.getByText("AI-suggested, not approved")).toBeInTheDocument();
+    expect(screen.getByText("AI-suggested")).toBeInTheDocument();
+    expect(screen.getAllByText("Not approved")).toHaveLength(2);
     const approve = screen.getAllByRole("button", { name: "Approve" });
     const reject = screen.getAllByRole("button", { name: "Reject" });
     expect(approve).toHaveLength(2);
@@ -89,6 +90,21 @@ describe("investigation workspace: INV-2041 (README example)", () => {
       expect(b).toBeDisabled();
       expect(b).toHaveAccessibleDescription(/cannot be approved/i);
     }
+  });
+
+  it("explains that an executed supplier draft was simulated and did not send email", () => {
+    const actions = detail2041.actions.map((action, index) => index === 0
+      ? {
+          ...action,
+          origin: "rule_suggested" as const,
+          status: "executed" as const,
+          parameters: [...action.parameters, { label: "Supplier request draft", value: "Please confirm the revised ship date." }],
+        }
+      : action);
+    render(<CaseWorkspace detail={{ ...detail2041, actions }} />);
+    expect(screen.getByText("Simulated execution recorded")).toBeInTheDocument();
+    expect(screen.getByText(/No supplier email was sent and the purchase order was not changed/)).toBeInTheDocument();
+    expect(screen.queryByText("Rule-suggested, not approved")).toBeNull();
   });
 
   it("opens a source excerpt drawer with provenance when evidence is selected", async () => {

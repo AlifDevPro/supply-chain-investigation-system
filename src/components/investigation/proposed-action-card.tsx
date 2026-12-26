@@ -12,9 +12,22 @@ import { isRole } from "@/lib/auth/roles";
 import { humanize } from "@/lib/format";
 
 const ORIGIN_LABEL: Record<ProposedAction["origin"], string> = {
-  ai_suggested: "AI-suggested, not approved",
-  rule_suggested: "Rule-suggested, not approved",
+  ai_suggested: "AI-suggested",
+  rule_suggested: "Rule-suggested",
 };
+
+function statusLabel(status: ProposedAction["status"]): string {
+  switch (status) {
+    case "proposed":
+    case "awaiting_approval": return "Not approved";
+    case "approved": return "Approved · not executed";
+    case "executing": return "Execution in progress";
+    case "executed": return "Simulated execution recorded";
+    case "outcome_verified": return "Outcome verified";
+    case "failed": return "Execution failed";
+    case "rejected": return "Rejected";
+  }
+}
 
 export type ActionControls = {
   persisted: boolean;
@@ -59,7 +72,7 @@ export function ProposedActionCard({ action, controls }: { action: ProposedActio
         <p className="text-sm text-muted-foreground">
           <span>{ORIGIN_LABEL[action.origin]}</span>
           {" · "}
-          <span>{humanize(action.status)}</span>
+          <span>{statusLabel(action.status)}</span>
         </p>
         <h3 id={`${action.id}-title`} className="text-[1.02rem] leading-6 font-semibold tracking-tight text-foreground">
           {action.title}
@@ -76,7 +89,11 @@ export function ProposedActionCard({ action, controls }: { action: ProposedActio
           <dd>{humanize(action.requiredRole)}</dd>
         </dl>
         {action.parameters.some((p) => p.label === "Supplier request draft") ? (
-          <p className="text-xs text-muted-foreground">Draft only. Approval records the review decision; it does not send a message or change the purchase order.</p>
+          <p className="text-xs text-muted-foreground">
+            {action.status === "executed" || action.status === "outcome_verified"
+              ? "This was a simulated execution. No supplier email was sent and the purchase order was not changed. Copy the draft into your normal supplier email channel, then update the case with the reply and any verified record changes."
+              : "Draft only. Approval records the review decision; it does not send a message or change the purchase order."}
+          </p>
         ) : null}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-2">
